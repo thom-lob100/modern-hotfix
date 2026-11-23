@@ -1,0 +1,69 @@
+using System.Windows.Forms;
+using Modern.Lab.Hosting.Reporting;
+using Modern.Lab.Hosting.Schema;
+
+namespace Modern.Lab.Report
+{
+    public partial class RequestReportForm
+    {
+        // 리포트 정의 — 리포트가 적는 것은 제목 · 행 키 · 조건 · 리포트 엔티티 · 병합 키 · 작업 · 판정 · 표시 · 요약뿐이다.
+        // 칸 순서 · 캡션 · 묶음은 리포트 엔티티 한 장(RequestReportEntity, Hosting Schema/Entities)이 정한다 — 칸을 더하거나 빼거나
+        // 묶음을 바꾸려면 그 엔티티의 선언 줄을 고친다(묶음은 첫 칸의 .Band("…") 표시). 엔티티에 없는 응답 칸은 그리드에 보이지 않는다.
+        // 묶음이 곧 단계다 — 한 줄이 왼쪽에서 오른쪽으로 읽히고, 값이 없는 칸은 비어 있다. 화면이 단계를 추리지 않는다.
+        // 무엇을 채울지(조회 · 후보)는 .Server.cs 가 갖는다.
+        protected override void DefineReport(ReportDefinition report)
+        {
+            RequestReportEntity row = Schemas.RequestReport;
+
+            report.Title = "Request Report";
+            report.Environment = "AOS";
+            report.EmptyText = "No requests";
+            report.ExportSheetName = "Request Report";
+            report.ExportFilePrefix = "RequestReport";
+            report.Key(row.ReqSerialNo, row.ReqSubSerialNo);
+
+            // 조회 조건 — Lot Management 와 같은 후보 콤보 쌍(Serial No 가 자식, Lot Id 가 부모)과 체크 달린 기간 둘.
+            // 콤보의 모양도 Lot Management 와 같다 — 라벨은 칸 선언에서 읽고(Request / Serial No · Lot Id) 오른쪽 정렬로 편집기에 붙으며,
+            // 폭은 Serial No 125 · Lot Id 150, 빈 콤보에는 안내 글자가 보인다. 의뢰번호와 Lot 은 1 : 1 이다(Lot 이 아직 없는 의뢰서는 Lot 이 빈다).
+            // 날짜 라벨도 두 줄이다(Request / Date · Accept / Date) — 라벨 칸이 좁아져 조건이 한 줄에 더 들어간다.
+            // 기간 칸은 284 다(두 날짜와 프리셋 단추가 잘리지 않는 가장 좁은 폭) — 창 폭 1536 부터 네 조건이 한 줄이다.
+            // 체크를 끄면 그 날짜는 빈 값으로 나간다. 날짜 · 체크가 바뀌면 후보를 다시 받는다.
+            report.LabelAlignment = HorizontalAlignment.Right;
+            report.Candidates(
+                    report.Pick(row.ReqSerialNo).Width(125).Placeholder("All requests"),
+                    report.Pick(row.LotId).Width(150).Placeholder("All lots"));
+            report.DateRange("Date", Schemas.Criteria.ReqFromDt, Schemas.Criteria.ReqToDt).TopLabel("Request").Width(284).Checkable(true).LastMonths(1).Primary();
+            report.DateRange("Date", Schemas.Criteria.AcceptFromDt, Schemas.Criteria.AcceptToDt).TopLabel("Accept").Width(284).Checkable(false).LastMonths(1).Primary();
+
+            // 묶음 = 리포트 엔티티의 Band 표시(Request · Logistics · Process).
+            // Request 묶음은 마스터(Serial No · Lot Id · Request Date · Accept Date) 다음에 디테일(SubSerial No · Wafer Id · Sample · Recipe · Remake Type) 순이다.
+            report.Bands(row);
+
+            // 병합 키 — 의뢰번호. 같은 의뢰서의 줄들 안에서 위아래 값이 같은 칸이 모두 한 칸으로 합쳐 보인다(의뢰서를 넘어서는 합치지 않는다).
+            // 의뢰서에 하나뿐인 값(Lot · 신청 · 접수 · 물류)은 의뢰서마다 한 칸이 되고, 공정 칸은 REMAKE_TYP(PR · RE1 · RE2) 덩어리마다 한 칸이 된다 —
+            // 같은 REMAKE_TYP 인 줄들은 공정 네 단계의 일시가 모두 같다. 이 줄을 지우면 아무 칸도 합치지 않는다.
+            report.MergeKey(row.ReqSerialNo);
+
+            // 작업 — 준비 · 시작 · 종료 세 일시가 화면에서 칸 하나다. 머리글은 작업 이름이고 값은 가장 뒤 상태와 그 일시다(Job Start 2026-11-22 08:30).
+            // 시작은 파란 알약 + 도는 테두리, 준비는 옅은 파란 알약, 종료는 글자다. 정렬 · 필터 · 찾기 · 엑셀은 이 글자 그대로다.
+            report.Job("Exchange", row.ExchangePrepTm, row.ExchangeStartTm, row.ExchangeEndTm);
+            report.Job("Prep AH", row.PrepPrepTm, row.PrepStartTm, row.PrepEndTm);
+            report.Job("FIB AH", row.FibPrepTm, row.FibStartTm, row.FibEndTm);
+            report.Job("TEM", row.TemPrepTm, row.TemStartTm, row.TemEndTm);
+
+            // 판정 — FAIL 은 빨간 알약이고 상태바의 FAIL 행 수에 들어간다. 그 밖의 값은 글자다.
+            report.Judge(Schemas.Wafer.JudgeRslt.Fail.Value, row.PrepJudgeRslt, row.FibJudgeRslt, row.TemAnalysisRslt);
+
+            // 표시 — Lot 류 Id 칸의 Hold · Scrap 판정 칸. Hold 면 그 Id 칸이 노란 알약, Scrap 이면 빨간 알약이다(판정 칸은 그리드에 보이지 않는다).
+            report.Mark(row.LotId, row.LotHoldYn, row.LotScrapYn);
+            report.Mark(row.ChipLotId, row.ChipLotHoldYn, row.ChipLotScrapYn);
+            report.Mark(row.LamellaLotId, row.LamellaLotHoldYn, row.LamellaLotScrapYn);
+
+            // 고른 행의 요약 — 인디케이터 띠 왼쪽, 의뢰번호 · 서브번호 아래에 세 줄로 보인다.
+            // Lot(Hold 면 자물쇠와 Hold, Scrap 이면 Scrap 이 붙는다) / Wafer · Sample / FOUP → Target FOUP.
+            report.Summary(row.LotId);
+            report.Summary(row.WaferId, row.SampleNm);
+            report.SummaryFlow("FOUP", row.DurableId, row.ExchangeTgtDurableId);
+        }
+    }
+}

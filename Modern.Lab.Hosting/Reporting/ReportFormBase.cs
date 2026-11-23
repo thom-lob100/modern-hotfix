@@ -19,13 +19,16 @@ namespace Modern.Lab.Hosting.Reporting
     public class ReportFormBase : ModernFormBase
     {
         private const string ChannelReport = "report";
-        private const string ChannelCodes = "codes";
+        private const string ChannelCandidates = "candidates";
+        private const string CandidateQueue = "report:candidates";
+        private const int CandidateDelayMs = 250;
         private const string LoadingText = "Loading report...";
         private const string ResetGlyph = "";
         private const string RefreshGlyph = "";
 
         internal const int LabelWidth = 88;
         internal const int LabelGap = 8;
+        private const int LeadHeight = 24;
         internal const int RowHeight = 40;
         internal const int FieldHeight = 32;
 
@@ -35,25 +38,46 @@ namespace Modern.Lab.Hosting.Reporting
         private const int ChipClearWidth = 24;
         private const int ButtonWidth = 120;
         private const int ButtonGap = 8;
-        private const int FlowLabelWidth = 72;
-        private const int KeyPanelWidth = 280;
-        private const int KeyBadgeWidth = 64;
-        private const int KeyBadgeGap = 4;
+        private const int IdentityWidth = 250;
+        private const int AsideWidth = 170;
+        private const int KeyHeight = 30;
+        private const int SummaryLineHeight = 17;
+        private const int SummaryIconSize = 12;
+        private const int StepNodeRadius = 13;
+        private const string HoldGlyph = "\uE72E";
+        private const string HoldText = "Hold";
+        private const string ScrapText = "Scrap";
+        private const int IndicatorHeight = 104;
+        private const int BandCaptionHeight = 26;
+        private const int BandChipHeight = 24;
+        private const int BandChipPadding = 20;
+        private const string CountFormat = "{0:N0} rows";
+        private const int BandGap = 12;
+        private const int StepMinWidth = 78;
+
+        // 단계 표시(ModernStepIndicator)의 균등 배치 규칙 — 단계 폭은 가용 폭을 단계 수로 나눈 값(최대 118)이고 가운데로 모인다.
+        // 그 폭이 48 보다 좁으면 단계가 접혀 자리를 알 수 없다. 묶음 칩을 제 구간의 첫 단계 위에 놓을 때만 쓴다.
+        private const double StepFullWidth = 118d;
+        private const double StepFoldWidth = 48d;
         private const int CollapseWidth = 32;
         private const string CollapseGlyph = "\uE70E";
         private const string ExpandGlyph = "\uE70D";
-        private const int KpiBandHeight = 72;
-        private const int KpiGap = 8;
         private const string NoValueText = "-";
 
-        private readonly List<ModernStepIndicator> indicators = new List<ModernStepIndicator>();
-        private readonly List<ColumnStyle> flowStyles = new List<ColumnStyle>();
-        private readonly List<ModernKpiCard> kpiCards = new List<ModernKpiCard>();
-        private readonly List<ReportDefinition.KpiCard> kpiDefinitions = new List<ReportDefinition.KpiCard>();
-        private Panel keyPanel;
-        private ColumnStyle keyStyle;
-        private Panel kpiZone;
-        private TableLayoutPanel kpiBand;
+        private readonly List<ReportChain.IndicatorBand> indicatorBands = new List<ReportChain.IndicatorBand>();
+        private ModernStepIndicator stepLine;
+        private Panel chipPanel;
+        private Panel summaryPanel;
+        private Panel asidePanel;
+        private List<ReportDefinition.SummaryLine> summaryLines = new List<ReportDefinition.SummaryLine>();
+        private string elapsedText = string.Empty;
+        private System.Drawing.Font summaryIconFont;
+        private readonly List<ModernStatusBadge> bandChips = new List<ModernStatusBadge>();
+        private ModernCardPanel indicatorCard;
+        private Panel indicatorHost;
+        private int indicatorMinWidth;
+        private string candidateBasis;
+        private int candidateTicket;
         private readonly List<ReportCondition> primaryConditions = new List<ReportCondition>();
         private readonly List<ReportCondition> drawerConditions = new List<ReportCondition>();
         private readonly List<ModernStatusBadge> chips = new List<ModernStatusBadge>();
@@ -69,9 +93,7 @@ namespace Modern.Lab.Hosting.Reporting
         private ModernButton btnCollapse;
         private ModernLabel lblSummary;
         private bool collapsed;
-        private readonly List<ModernStatusBadge> keyBadges = new List<ModernStatusBadge>();
         private ModernLabel lblKey;
-        private ModernStatusBadge badgeState;
         private Panel mainZone;
         private ModernDataGrid grid;
 
@@ -118,13 +140,12 @@ namespace Modern.Lab.Hosting.Reporting
         }
 
         /// <summary>
-        /// 코드표 조회 자리 — 코드표 흐름(<c>CodeFlow</c>) · 가지(<c>Branches</c>)가 쓰는 공통코드 한 벌을 돌려준다
-        /// (<c>TYP_VAL</c> · <c>DESCRIPTION</c> · <c>SORT_NO</c> · <c>USE_YN</c>). 첫 조회 전에 코드표마다 한 번 부르고 성공하면 다시 묻지 않는다.
-        /// 리포트의 <c>.Server.cs</c> 가 재정의한다.
+        /// 후보 조회 자리 — 후보 콤보 쌍(<c>Candidates</c>)의 후보를 (자식, 부모) 쌍의 표로 돌려준다. 넘어오는 조건은 후보 콤보 자신을 뺀
+        /// 나머지(기간 등)이고, 그 조건이 바뀔 때마다 다시 부른다. 리포트의 <c>.Server.cs</c> 가 재정의한다.
         /// </summary>
-        protected virtual DataTable RequestCodes(string codeType)
+        protected virtual DataTable RequestCandidates(RequestParameters parameters)
         {
-            throw new NotSupportedException("Code table query is not connected.");
+            throw new NotSupportedException("Candidate query is not connected.");
         }
 
         protected virtual void PrepareRows(DataTable rows)
@@ -148,6 +169,11 @@ namespace Modern.Lab.Hosting.Reporting
                 return;
             }
 
+            if (this.definition.CandidatePicker != null)
+            {
+                this.definition.CandidatePicker.Attach(this);
+            }
+
             foreach (ReportCondition condition in this.definition.Conditions)
             {
                 condition.ApplyDefault();
@@ -157,6 +183,7 @@ namespace Modern.Lab.Hosting.Reporting
             this.ApplyIndicators(null);
             this.UpdateSearchState();
             this.WatchHostForDrawer();
+            this.SyncCandidates();
 
             if (this.definition.SearchOnOpen)
             {
@@ -166,6 +193,12 @@ namespace Modern.Lab.Hosting.Reporting
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            if (this.summaryIconFont != null)
+            {
+                this.summaryIconFont.Dispose();
+                this.summaryIconFont = null;
+            }
+
             this.UnwatchHostForDrawer();
             base.OnFormClosed(e);
         }
@@ -174,6 +207,14 @@ namespace Modern.Lab.Hosting.Reporting
         {
             this.UpdateSearchState();
             this.RefreshChips();
+            this.SyncCandidates();
+        }
+
+        /// <summary>후보 콤보에서 고른 값이 바뀌었다 — 바로 조회한다(Lot Management 와 같다).</summary>
+        internal void OnCandidatePicked()
+        {
+            this.RefreshChips();
+            this.ExecuteSearch();
         }
 
         internal void OnConditionEnter()
@@ -193,15 +234,16 @@ namespace Modern.Lab.Hosting.Reporting
 
             Panel titlePanel = this.BuildTitle();
             this.searchCard = this.BuildSearchCard();
-            ModernCardPanel indicatorCard = this.definition.Flows.Count > 0 ? this.BuildIndicatorCard() : null;
+            this.indicatorBands.AddRange(this.definition.IndicatorBands());
+            this.indicatorCard = this.indicatorBands.Count > 0 ? this.BuildIndicatorCard() : null;
             this.mainZone = this.BuildMainZone();
 
             this.Controls.Add(this.mainZone);
 
-            if (indicatorCard != null)
+            if (this.indicatorCard != null)
             {
                 this.Controls.Add(this.Spacer());
-                this.Controls.Add(indicatorCard);
+                this.Controls.Add(this.indicatorCard);
             }
 
             this.Controls.Add(this.Spacer());
@@ -298,6 +340,11 @@ namespace Modern.Lab.Hosting.Reporting
 
             foreach (ReportCondition condition in this.primaryConditions)
             {
+                if (condition.Lead != null)
+                {
+                    this.conditionArea.Controls.Add(condition.Lead);
+                }
+
                 this.conditionArea.Controls.Add(condition.Label);
                 this.conditionArea.Controls.Add(condition.Editor);
             }
@@ -357,107 +404,332 @@ namespace Modern.Lab.Hosting.Reporting
             return button;
         }
 
+        /// <summary>
+        /// 인디케이터 띠 — 왼쪽에 고른 행의 키와 요약 줄, 가운데에 모든 묶음의 단계가 한 줄로 이어진 인디케이터(위에는 묶음 이름 칩이
+        /// 제 구간의 첫 단계 위에), 오른쪽에 경과 시간과 작업 상태 범례가 선다. 단계 하나가 일시 하나 또는 작업 하나다.
+        /// 창이 좁아 단계 글자가 들어가지 않으면 한 줄인 채로 칩과 단계가 함께 가로로 밀린다.
+        /// </summary>
         private ModernCardPanel BuildIndicatorCard()
         {
             ModernCardPanel card = new ModernCardPanel();
             card.Dock = DockStyle.Top;
             card.BackColor = ModernTheme.Surface;
-            card.Height = this.Px(80);
+            card.Height = this.Px(IndicatorHeight);
             card.Padding = new Padding(this.Px(12), this.Px(8), this.Px(12), this.Px(8));
+
+            this.indicatorHost = new Panel();
+            this.indicatorHost.Dock = DockStyle.Fill;
+            this.indicatorHost.Margin = new Padding(0);
+            this.indicatorHost.AutoScroll = true;
+
+            bool hasAside = this.HasAside();
 
             TableLayoutPanel layout = new TableLayoutPanel();
             layout.Dock = DockStyle.Fill;
             layout.Margin = new Padding(0);
-            layout.RowCount = 1;
+            layout.RowCount = 2;
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, this.Px(BandCaptionHeight)));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            layout.ColumnCount = 1 + this.definition.Flows.Count * 2;
-            this.keyStyle = new ColumnStyle(SizeType.Absolute, this.Px(KeyPanelWidth));
-            layout.ColumnStyles.Add(this.keyStyle);
+            layout.ColumnCount = 3;
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, this.Px(IdentityWidth)));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, hasAside ? this.Px(AsideWidth) : 0));
 
-            this.keyPanel = new Panel();
-            this.keyPanel.Dock = DockStyle.Fill;
-            this.keyPanel.Margin = new Padding(0);
+            // 왼쪽 — 고른 행의 키 글자와 그 아래 요약 줄(리포트가 Summary 로 적은 것).
+            Panel identity = new Panel();
+            identity.Dock = DockStyle.Fill;
+            identity.Margin = new Padding(0);
+
+            this.summaryPanel = new PaintPanel();
+            this.summaryPanel.Dock = DockStyle.Fill;
+            this.summaryPanel.Paint += this.OnSummaryPaint;
+            identity.Controls.Add(this.summaryPanel);
 
             this.lblKey = new ModernLabel();
+            this.lblKey.Dock = DockStyle.Top;
+            this.lblKey.Height = this.Px(KeyHeight);
+            this.lblKey.Margin = new Padding(0);
             this.lblKey.Kind = LabelKind.Title;
-            this.lblKey.Text = "-";
-            this.lblKey.SetBounds(0, this.Px(18), this.Px(150), this.Px(28));
+            this.lblKey.Text = NoValueText;
+            identity.Controls.Add(this.lblKey);
 
-            this.badgeState = new ModernStatusBadge();
-            this.badgeState.Semantic = SemanticKind.Neutral;
-            this.badgeState.Shape = BadgeShape.Rounded;
-            this.badgeState.Visible = false;
-            this.badgeState.SetBounds(this.Px(154), this.Px(20), this.Px(112), this.Px(24));
+            layout.Controls.Add(identity, 0, 0);
+            layout.SetRowSpan(identity, 2);
 
-            this.keyPanel.Controls.Add(this.lblKey);
-            this.keyPanel.Controls.Add(this.badgeState);
-            this.SyncBranchBadges();
+            // 가운데 위 — 묶음 이름 칩. 지금 그 단계에 있는 행 수가 붙는다(표시만 — 누르는 것이 아니다).
+            // 폭은 글자(단계명 + 건수)에 맞춰 재고, 자리는 제 구간의 첫 단계 위다(LayoutBandChips).
+            this.chipPanel = new Panel();
+            this.chipPanel.Dock = DockStyle.Fill;
+            this.chipPanel.Margin = new Padding(0);
 
-            layout.Controls.Add(this.keyPanel, 0, 0);
-
-            int column = 1;
-
-            foreach (ReportFlow flow in this.definition.Flows)
+            foreach (ReportChain.IndicatorBand band in this.indicatorBands)
             {
-                layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, this.Px(FlowLabelWidth)));
-                ColumnStyle flowStyle = new ColumnStyle(SizeType.Percent, flow.StepCount);
-                layout.ColumnStyles.Add(flowStyle);
-                this.flowStyles.Add(flowStyle);
-
-                ModernLabel flowLabel = new ModernLabel();
-                flowLabel.Dock = DockStyle.Fill;
-                flowLabel.Margin = new Padding(0);
-                flowLabel.Kind = LabelKind.Label;
-                flowLabel.Text = flow.Label;
-
-                ModernStepIndicator indicator = new ModernStepIndicator();
-                indicator.Dock = DockStyle.Fill;
-                indicator.Margin = new Padding(0);
-                indicator.DisplayMember = ReportFlow.StepLabelColumn;
-                indicator.StateMember = ReportFlow.StepStateColumn;
-                indicator.LabelFontSize = 10D;
-
-                layout.Controls.Add(flowLabel, column, 0);
-                layout.Controls.Add(indicator, column + 1, 0);
-                this.indicators.Add(indicator);
-                column += 2;
+                ModernStatusBadge chip = new ModernStatusBadge();
+                chip.Shape = BadgeShape.Rounded;
+                chip.Semantic = SemanticKind.Neutral;
+                chip.AutoSize = false;
+                chip.Text = band.Caption;
+                chip.Size = new System.Drawing.Size(this.BandChipWidth(band.Caption), this.Px(BandChipHeight));
+                this.chipPanel.Controls.Add(chip);
+                this.bandChips.Add(chip);
             }
 
-            card.Controls.Add(layout);
+            this.chipPanel.Resize += delegate { this.LayoutBandChips(); };
+
+            // 가운데 아래 — 모든 묶음의 단계를 첫 단계부터 마지막 단계까지 한 줄로 이은 인디케이터.
+            this.stepLine = new ModernStepIndicator();
+            this.stepLine.Dock = DockStyle.Fill;
+            this.stepLine.Margin = new Padding(0);
+            this.stepLine.DisplayMember = ReportChain.StepLabelColumn;
+            this.stepLine.StateMember = ReportChain.StepStateColumn;
+            this.stepLine.LabelFontSize = 10D;
+
+            layout.Controls.Add(this.chipPanel, 1, 0);
+            layout.Controls.Add(this.stepLine, 1, 1);
+
+            // 오른쪽 — 경과 시간.
+            if (hasAside)
+            {
+                this.asidePanel = new PaintPanel();
+                this.asidePanel.Dock = DockStyle.Fill;
+                this.asidePanel.Margin = new Padding(this.Px(BandGap), 0, 0, 0);
+                this.asidePanel.Paint += this.OnAsidePaint;
+                layout.Controls.Add(this.asidePanel, 2, 0);
+                layout.SetRowSpan(this.asidePanel, 2);
+            }
+
+            this.SyncIndicatorWidth();
+            this.indicatorHost.Controls.Add(layout);
+            card.Controls.Add(this.indicatorHost);
+            card.Resize += delegate { this.SyncIndicatorHeight(card); };
             return card;
         }
 
-        /// <summary>가지 코드표가 오면 띠의 배지를 코드 수만큼 맞춘다(노랑, 글자가 있을 때만 보임) — 키 칸 폭도 함께 늘린다.</summary>
-        private void SyncBranchBadges()
+        // 칩의 폭 — 본문 글꼴 · 장평으로 잰 글자 폭에 좌우 여백을 더한다.
+        private int BandChipWidth(string text)
         {
-            if (this.keyPanel == null)
+            System.Drawing.Size measured = ScaledTextRenderer.MeasureText(
+                    text ?? string.Empty,
+                    ModernFonts.Body,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix,
+                    ModernTheme.ResolveFontWidthRatio(0d));
+            return measured.Width + this.Px(BandChipPadding);
+        }
+
+        // 오른쪽 자리(경과 시간)를 둘지 — 단계가 둘 이상일 때.
+        private bool HasAside()
+        {
+            return this.StepCount() > 1;
+        }
+
+        private int StepCount()
+        {
+            int steps = 0;
+
+            foreach (ReportChain.IndicatorBand band in this.indicatorBands)
+            {
+                steps += band.Steps.Count;
+            }
+
+            return steps;
+        }
+
+        /// <summary>
+        /// 인디케이터의 최소 폭 — 왼쪽(키 · 요약) · 오른쪽(경과 시간) 자리에 단계가 서는 폭(단계마다 78 — 최소 창 폭 1240 에서
+        /// 아홉 단계가 가로 스크롤 없이 선다. 그 폭에서 긴 단계 글자는 말줄임이고 온 글자는 툴팁이다)과
+        /// 칩이 겹치지 않고 한 줄에 서는 폭 중 큰 쪽을 더한다. 건수가 바뀌면 다시 맞추고 칩도 다시 놓는다.
+        /// </summary>
+        private void SyncIndicatorWidth()
+        {
+            if (this.indicatorHost == null)
             {
                 return;
             }
 
-            int wanted = this.definition.BranchCount;
+            int chipsWidth = 0;
 
-            while (this.keyBadges.Count < wanted)
+            foreach (ModernStatusBadge chip in this.bandChips)
             {
-                ModernStatusBadge badge = new ModernStatusBadge();
-                badge.Semantic = SemanticKind.Warning;
-                badge.Shape = BadgeShape.Rounded;
-                badge.Visible = false;
-                int badgeX = this.Px(154 + 112 + KeyBadgeGap) + this.keyBadges.Count * this.Px(KeyBadgeWidth + KeyBadgeGap);
-                badge.SetBounds(badgeX, this.Px(20), this.Px(KeyBadgeWidth), this.Px(24));
-                this.keyPanel.Controls.Add(badge);
-                this.keyBadges.Add(badge);
+                chipsWidth += chip.Width + this.Px(ChipGap);
             }
 
-            this.keyStyle.Width = this.Px(KeyPanelWidth + wanted * (KeyBadgeWidth + KeyBadgeGap));
+            int lineWidth = Math.Max(this.Px(this.StepCount() * StepMinWidth), chipsWidth);
+            int minWidth = this.Px(IdentityWidth) + lineWidth + (this.HasAside() ? this.Px(AsideWidth) : 0);
+
+            if (minWidth != this.indicatorMinWidth)
+            {
+                this.indicatorMinWidth = minWidth;
+                this.indicatorHost.AutoScrollMinSize = new System.Drawing.Size(minWidth, 0);
+
+                if (this.indicatorCard != null)
+                {
+                    this.SyncIndicatorHeight(this.indicatorCard);
+                }
+            }
+
+            this.LayoutBandChips();
         }
 
-        /// <summary>코드표가 오면 인디케이터 폭을 단계 수에 맞춘다.</summary>
-        private void SyncIndicatorWidths()
+        /// <summary>
+        /// 묶음 이름 칩을 제 구간의 첫 단계 위에 놓는다 — 칩의 왼쪽 끝이 그 단계 노드의 왼쪽 끝이다. 단계의 자리는 단계 수와 폭으로
+        /// 계산한다(<see cref="StepCenter"/>). 앞 칩과 겹치면 그 뒤로 밀고, 오른쪽 끝을 넘지 않는다.
+        /// </summary>
+        private void LayoutBandChips()
         {
-            for (int index = 0; index < this.flowStyles.Count && index < this.definition.Flows.Count; index++)
+            if (this.chipPanel == null || this.stepLine == null)
             {
-                this.flowStyles[index].Width = this.definition.Flows[index].StepCount;
+                return;
+            }
+
+            int total = this.StepCount();
+            int first = 0;
+            int previousRight = 0;
+
+            for (int index = 0; index < this.bandChips.Count && index < this.indicatorBands.Count; index++)
+            {
+                ModernStatusBadge chip = this.bandChips[index];
+                int center = this.StepCenter(first, total, this.chipPanel.Width);
+                int left = center < 0
+                        ? (total == 0 ? 0 : first * this.chipPanel.Width / total)
+                        : center - this.Px(StepNodeRadius);
+
+                left = Math.Max(left, index == 0 ? 0 : previousRight + this.Px(ChipGap));
+                left = Math.Max(0, Math.Min(left, this.chipPanel.Width - chip.Width));
+                chip.Location = new System.Drawing.Point(left, Math.Max(0, (this.chipPanel.Height - chip.Height) / 2));
+                previousRight = chip.Right;
+                first += this.indicatorBands[index].Steps.Count;
+            }
+        }
+
+        /// <summary>
+        /// 단계가 <paramref name="count"/> 개이고 단계 표시의 폭이 <paramref name="width"/>(px)일 때 그 단계 노드의 가운데 x(px).
+        /// 단계 표시의 균등 배치 규칙을 그대로 따른 계산이다. 폭이 모자라 단계가 접히는 배치이거나 범위 밖이면 -1.
+        /// </summary>
+        private int StepCenter(int index, int count, int width)
+        {
+            if (count <= 0 || index < 0 || index >= count || width <= 0)
+            {
+                return -1;
+            }
+
+            double scale = ScreenDpi.Of(this) / 96d;
+            double available = width / scale;
+            double cell = Math.Min(StepFullWidth, Math.Floor(available / count));
+
+            if (cell < StepFoldWidth)
+            {
+                return -1;
+            }
+
+            double center = ((available - (cell * count)) / 2d) + (cell * index) + (cell / 2d);
+            return (int)Math.Round(center * scale);
+        }
+
+        // 요약 줄 — 첫 줄은 본문색, 나머지는 보조색. 표시 칸이 Hold 면 앞에 자물쇠와 뒤에 Hold, Scrap 이면 뒤에 Scrap 이 붙는다.
+        private void OnSummaryPaint(object sender, PaintEventArgs e)
+        {
+            Panel panel = (Panel)sender;
+            double ratio = ModernTheme.ResolveFontWidthRatio(0d);
+
+            // 폭은 말줄임 없이 잰다 — 말줄임 표시를 켜고 재면 줄인 글자의 폭이 돌아온다.
+            TextFormatFlags measure = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            TextFormatFlags flags = measure | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+            System.Drawing.Color warning = ModernTokenColors.Get("Brush.WarningText", ModernTheme.TextPrimary);
+            System.Drawing.Color error = ModernTokenColors.Get("Brush.ErrorText", ModernTheme.TextPrimary);
+            int lineHeight = this.Px(SummaryLineHeight);
+            int gap = this.Px(6);
+            int top = 0;
+
+            if (this.summaryIconFont == null)
+            {
+                this.summaryIconFont = ModernFonts.CreateIcon(SummaryIconSize);
+            }
+
+            for (int index = 0; index < this.summaryLines.Count; index++)
+            {
+                ReportDefinition.SummaryLine line = this.summaryLines[index];
+                int left = 0;
+
+                if (line.Text.Length > 0)
+                {
+                    if (line.Hold)
+                    {
+                        System.Drawing.Size icon = TextRenderer.MeasureText(
+                                e.Graphics, HoldGlyph, this.summaryIconFont, System.Drawing.Size.Empty, measure);
+                        TextRenderer.DrawText(
+                                e.Graphics, HoldGlyph, this.summaryIconFont,
+                                new System.Drawing.Rectangle(left, top, icon.Width, lineHeight), warning, flags);
+                        left += icon.Width + this.Px(4);
+                    }
+
+                    string tag = line.Scrap ? ScrapText : line.Hold ? HoldText : string.Empty;
+                    int tagWidth = tag.Length == 0 ? 0 : ScaledTextRenderer.MeasureText(tag, ModernFonts.BodyStrong, measure, ratio).Width + gap;
+                    int textWidth = Math.Min(
+                            ScaledTextRenderer.MeasureText(line.Text, ModernFonts.Body, measure, ratio).Width,
+                            Math.Max(0, panel.Width - left - tagWidth));
+
+                    ScaledTextRenderer.DrawText(
+                            e.Graphics, line.Text, ModernFonts.Body,
+                            new System.Drawing.Rectangle(left, top, textWidth, lineHeight),
+                            index == 0 ? ModernTheme.TextPrimary : ModernTheme.TextSecondary, flags, ratio);
+
+                    if (tag.Length > 0)
+                    {
+                        ScaledTextRenderer.DrawText(
+                                e.Graphics, tag, ModernFonts.BodyStrong,
+                                new System.Drawing.Rectangle(left + textWidth + gap, top, tagWidth - gap, lineHeight),
+                                line.Scrap ? error : warning, flags, ratio);
+                    }
+                }
+
+                top += lineHeight;
+            }
+        }
+
+        // 오른쪽 자리 — 경과 시간(설명 한 줄 + 큰 값).
+        private void OnAsidePaint(object sender, PaintEventArgs e)
+        {
+            double ratio = ModernTheme.ResolveFontWidthRatio(0d);
+            TextFormatFlags measure = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix;
+            TextFormatFlags flags = measure | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter;
+            Panel panel = (Panel)sender;
+            int width = panel.Width;
+            int top = this.Px(2);
+
+            if (this.StepCount() > 1)
+            {
+                ScaledTextRenderer.DrawText(
+                        e.Graphics, ReportChain.ElapsedCaption(this.indicatorBands), ModernFonts.Body,
+                        new System.Drawing.Rectangle(0, top, width, this.Px(16)), ModernTheme.TextSecondary, flags, ratio);
+                top += this.Px(18);
+                ScaledTextRenderer.DrawText(
+                        e.Graphics, this.elapsedText.Length > 0 ? this.elapsedText : NoValueText, ModernFonts.Title,
+                        new System.Drawing.Rectangle(0, top, width, this.Px(28)), ModernTheme.TextPrimary, flags, ratio);
+            }
+        }
+
+        // 직접 그리는 자리 — 깜빡임 없이 그리고 크기가 바뀌면 다시 그린다.
+        private sealed class PaintPanel : Panel
+        {
+            internal PaintPanel()
+            {
+                this.DoubleBuffered = true;
+                this.ResizeRedraw = true;
+            }
+        }
+
+        /// <summary>
+        /// 인디케이터가 가로로 밀릴 만큼 좁으면 스크롤 막대 높이만큼 띠를 키운다 — 단계 글자가 막대에 가리지 않는다.
+        /// 띠 자신의 크기 변경에서 맞춘다(안쪽 패널의 크기 변경에서 띠 높이를 바꾸면 띠가 안쪽을 다시 배치하지 않는다).
+        /// </summary>
+        private void SyncIndicatorHeight(ModernCardPanel card)
+        {
+            bool scrolling = card.ClientSize.Width - card.Padding.Horizontal < this.indicatorMinWidth;
+            int height = this.Px(IndicatorHeight) + (scrolling ? SystemInformation.HorizontalScrollBarHeight : 0);
+
+            if (card.Height != height)
+            {
+                card.Height = height;
             }
         }
 
@@ -479,103 +751,24 @@ namespace Modern.Lab.Hosting.Reporting
             this.grid.ExportSheetName = this.definition.ExportSheetName;
             this.grid.ExportFileNamePrefix = this.definition.ExportFilePrefix;
             this.grid.ShowStatusBar = true;
-            this.grid.StatusCountFormat = "{0:N0} rows";
+            this.grid.StatusCountFormat = CountFormat;
 
             if (this.definition.KeyMember.Length > 0)
             {
                 this.grid.RowKeyMember = this.definition.KeyMember;
             }
 
-            this.grid.RowColorSelector = this.definition.RowColor;
+            // 병합 키 — 정의에 적었을 때만. 그 키가 같은 행 안에서 값이 같은 칸이 합쳐지고, 합친 칸을 누르면 그 덩어리의 줄이 하이라이트된다.
+            this.grid.MergeKeyMember = this.definition.MergeKeyMember;
+
+            // 묶음 경계 세로선 — 묶음(Band)이 바뀌는 자리에 머리글 아래부터 마지막 줄까지 선이 선다. 묶음이 없는 리포트에서는 아무것도 그리지 않는다.
+            this.grid.ShowHeaderGroupLines = true;
             this.grid.SelectionChanged += this.OnGridSelectionChanged;
             this.grid.ColumnFiltersChanged += this.OnColumnFiltersChanged;
 
             card.Controls.Add(this.grid);
             zone.Controls.Add(card);
-
-            this.kpiZone = new Panel();
-            this.kpiZone.Dock = DockStyle.Bottom;
-            this.kpiZone.Margin = new Padding(0);
-            this.kpiZone.Height = 0;
-            zone.Controls.Add(this.kpiZone);
-            this.SyncKpiBand();
-
             return zone;
-        }
-
-        /// <summary>KPI 띠를 정의의 카드 목록(키 · 실패 · 가지)에 맞춰 다시 짓는다 — 코드표가 오면 카드 수가 바뀐다. 카드가 없으면 띠가 없다.</summary>
-        private void SyncKpiBand()
-        {
-            List<ReportDefinition.KpiCard> cards = this.definition.KpiCards();
-
-            if (cards.Count == this.kpiCards.Count && SameTitles(cards, this.kpiDefinitions))
-            {
-                return;
-            }
-
-            this.kpiZone.SuspendLayout();
-            this.kpiZone.Controls.Clear();
-            this.kpiCards.Clear();
-            this.kpiDefinitions.Clear();
-            this.kpiDefinitions.AddRange(cards);
-
-            if (this.kpiBand != null)
-            {
-                this.kpiBand.Dispose();
-                this.kpiBand = null;
-            }
-
-            if (cards.Count == 0)
-            {
-                this.kpiZone.Height = 0;
-                this.kpiZone.ResumeLayout();
-                return;
-            }
-
-            TableLayoutPanel band = new TableLayoutPanel();
-            band.Dock = DockStyle.Fill;
-            band.Margin = new Padding(0);
-            band.RowCount = 1;
-            band.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            band.ColumnCount = cards.Count;
-
-            for (int index = 0; index < cards.Count; index++)
-            {
-                band.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F / cards.Count));
-
-                ModernKpiCard kpi = new ModernKpiCard();
-                kpi.Dock = DockStyle.Fill;
-                kpi.Margin = new Padding(index == 0 ? 0 : this.Px(KpiGap) / 2, 0, index == cards.Count - 1 ? 0 : this.Px(KpiGap) / 2, 0);
-                kpi.Title = cards[index].Title;
-                kpi.Value = NoValueText;
-
-                band.Controls.Add(kpi, index, 0);
-                this.kpiCards.Add(kpi);
-            }
-
-            this.kpiBand = band;
-            this.kpiZone.Padding = new Padding(0, this.Px(8), 0, 0);
-            this.kpiZone.Height = this.Px(KpiBandHeight + 8);
-            this.kpiZone.Controls.Add(band);
-            this.kpiZone.ResumeLayout();
-        }
-
-        private static bool SameTitles(List<ReportDefinition.KpiCard> left, List<ReportDefinition.KpiCard> right)
-        {
-            if (left.Count != right.Count)
-            {
-                return false;
-            }
-
-            for (int index = 0; index < left.Count; index++)
-            {
-                if (!string.Equals(left[index].Title, right[index].Title, StringComparison.Ordinal))
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         private void LayoutConditions()
@@ -613,14 +806,22 @@ namespace Modern.Lab.Hosting.Reporting
             this.conditionArea.Visible = true;
 
             int fullWidth = this.conditionArea.ClientSize.Width;
-            int available = fullWidth - this.buttonArea.Width - this.Px(ConditionGap);
+            // 첫 줄은 버튼 자리 앞에서 끝난다 — 맨 앞 버튼(접기)이 여백을 가진 아이콘 단추라 버튼 사이 간격(8)만 띄운다.
+            int available = fullWidth - this.buttonArea.Width - this.Px(ButtonGap);
             int x = 0;
             int y = this.Px(4);
             int rows = 1;
 
+            // 라벨 배치는 한 줄에 놓는 조회 띠의 규격(SearchBandLayout.AttachFitted)과 같다 — 라벨 칸이 조건마다 제 글자 폭이라
+            // 라벨과 편집기 사이가 비지 않고 조건이 한 줄에 더 들어간다. 글자 정렬(두 줄 라벨의 위 · 아래)은 정의가 고른다.
+            // 체크 상자는 라벨 칸 안에 서고(오른쪽 정렬이면 글자 바로 왼쪽), 위 작은 글씨가 있는 라벨은 글자가 다 보이는 높이로 줄 가운데에 놓는다.
+            HorizontalAlignment align = this.definition.LabelAlignment;
+            int fieldHeight = this.Px(FieldHeight);
+
             foreach (ReportCondition condition in this.primaryConditions)
             {
-                int width = this.Px(LabelWidth + LabelGap + condition.EditorWidth);
+                int labelWidth = this.LabelWidthOf(condition);
+                int width = labelWidth + this.Px(LabelGap + condition.EditorWidth);
 
                 if (x > 0 && x + width > available)
                 {
@@ -630,9 +831,32 @@ namespace Modern.Lab.Hosting.Reporting
                     available = fullWidth;
                 }
 
-                condition.Label.SetBounds(x, y, this.Px(LabelWidth), this.Px(FieldHeight));
-                condition.Editor.SetBounds(
-                        x + this.Px(LabelWidth + LabelGap), y, this.Px(condition.EditorWidth), this.Px(FieldHeight));
+                ModernLabel label = condition.Label;
+                label.TextAlignment = align;
+                label.TopLabelAlignment = align;
+                label.BottomLabelAlignment = align;
+
+                int labelHeight = Math.Max(fieldHeight, label.MeasureTextHeight());
+                int labelLeft = x;
+
+                if (condition.Lead != null)
+                {
+                    int checkWidth = this.Px(condition.LeadWidth);
+                    int checkHeight = this.Px(LeadHeight);
+                    int checkLeft = x;
+
+                    if (align == HorizontalAlignment.Right)
+                    {
+                        int textWidth = Math.Min(label.MeasureTextWidth(), labelWidth - checkWidth - this.Px(LabelGap));
+                        checkLeft = Math.Max(x, x + labelWidth - textWidth - this.Px(LabelGap) - checkWidth);
+                    }
+
+                    condition.Lead.SetBounds(checkLeft, y + (fieldHeight - checkHeight) / 2, checkWidth, checkHeight);
+                    labelLeft = checkLeft + checkWidth + this.Px(LabelGap);
+                }
+
+                label.SetBounds(labelLeft, y + (fieldHeight - labelHeight) / 2, Math.Max(0, x + labelWidth - labelLeft), labelHeight);
+                condition.Editor.SetBounds(x + labelWidth + this.Px(LabelGap), y, this.Px(condition.EditorWidth), fieldHeight);
                 x += width + this.Px(ConditionGap);
             }
 
@@ -685,6 +909,14 @@ namespace Modern.Lab.Hosting.Reporting
             {
                 this.searchCard.Height = height;
             }
+        }
+
+        // 라벨 칸은 조건마다 제 글자 폭이다(체크 상자가 있으면 그 폭 + 8 포함) — 라벨 앞이 비지 않는다
+        // (2026-11-21 사용자 "라벨 쪽에 공백을 줄이고 … 한 줄에 나오지 않나"). 서랍의 라벨 칸은 88 그대로다.
+        private int LabelWidthOf(ReportCondition condition)
+        {
+            int lead = condition.Lead == null ? 0 : this.Px(condition.LeadWidth + LabelGap);
+            return lead + condition.Label.MeasureTextWidth();
         }
 
         private void RefreshChips()
@@ -841,6 +1073,8 @@ namespace Modern.Lab.Hosting.Reporting
 
         private void OnRefreshClick(object sender, EventArgs e)
         {
+            // 후보를 못 받았으면(바탕 조건 기록이 비어 있다) 여기서 다시 받는다 — 받았으면 아무 일도 없다.
+            this.SyncCandidates();
             this.ExecuteSearch();
         }
 
@@ -851,10 +1085,68 @@ namespace Modern.Lab.Hosting.Reporting
                 condition.ApplyDefault();
             }
 
+            if (this.definition.CandidatePicker != null)
+            {
+                this.definition.CandidatePicker.Reset();
+            }
+
+            // 칸 필터를 푼다 — 집계는 조회를 기다리지 않고 바로 맞춘다.
             this.grid.ClearColumnFilters();
+            this.RefreshCounts();
             this.UpdateSearchState();
             this.RefreshChips();
+            this.SyncCandidates();
             this.ExecuteSearch();
+        }
+
+        /// <summary>
+        /// 후보 콤보의 바탕 조건(기간 등)이 바뀌었으면 그 자리에서 두 콤보를 비우고 잠근 뒤, 잠깐 모아 후보를 다시 받는다.
+        /// 받는 중에 조건이 또 바뀌면 앞선 응답은 버린다 — 새 조건과 이전 선택이 함께 조회에 실리지 않는다.
+        /// </summary>
+        private void SyncCandidates()
+        {
+            ReportCandidates candidates = this.definition == null ? null : this.definition.CandidatePicker;
+
+            if (candidates == null)
+            {
+                return;
+            }
+
+            string basis = this.definition.BasisKey();
+
+            if (string.Equals(basis, this.candidateBasis, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            this.candidateBasis = basis;
+            this.candidateTicket++;
+            candidates.Lock();
+            this.RefreshChips();
+            this.Debounce(CandidateQueue, CandidateDelayMs, new MethodInvoker(this.LoadCandidates));
+        }
+
+        private async void LoadCandidates()
+        {
+            ReportCandidates candidates = this.definition.CandidatePicker;
+            int ticket = this.candidateTicket;
+            RequestParameters parameters = this.definition.BasisParameters();
+
+            LoadOutcome<DataTable> outcome = await this.FetchAsync(ChannelCandidates, () => this.RequestCandidates(parameters), true);
+
+            if (!outcome.IsCurrent || ticket != this.candidateTicket)
+            {
+                return;
+            }
+
+            if (outcome.Failure != null)
+            {
+                this.candidateBasis = null;
+                candidates.Apply(null);
+                return;
+            }
+
+            candidates.Apply(outcome.Value);
         }
 
         private async void ExecuteSearch()
@@ -867,13 +1159,13 @@ namespace Modern.Lab.Hosting.Reporting
             RequestParameters parameters = this.definition.Parameters();
             LoadOutcome<DataTable> outcome;
 
+            if (this.definition.CandidatePicker != null)
+            {
+                this.definition.CandidatePicker.MarkApplied();
+            }
+
             using (this.Busy(LoadingText, this.definition.Title))
             {
-                if (!await this.LoadCodesAsync())
-                {
-                    return;
-                }
-
                 outcome = await this.FetchAsync(ChannelReport, () => this.RequestReport(parameters));
             }
 
@@ -885,38 +1177,6 @@ namespace Modern.Lab.Hosting.Reporting
             this.BindReport(outcome.Failure != null ? null : outcome.Value);
         }
 
-        /// <summary>
-        /// 코드표 흐름 · 가지가 아직 받지 못한 코드표를 하나씩 받는다. 하나라도 실패하면(실패 안내는 베이스 다이얼로그) 리포트를 조회하지 않고
-        /// 다음 조회에서 다시 받는다. 받고 나면 인디케이터 폭 · 띠 배지 · KPI 띠를 코드 수에 맞춘다.
-        /// </summary>
-        private async System.Threading.Tasks.Task<bool> LoadCodesAsync()
-        {
-            List<string> pending = this.definition.PendingCodeTypes();
-
-            if (pending.Count == 0)
-            {
-                return true;
-            }
-
-            foreach (string codeType in pending)
-            {
-                string wanted = codeType;
-                LoadOutcome<DataTable> outcome = await this.FetchAsync(ChannelCodes + ":" + wanted, () => this.RequestCodes(wanted));
-
-                if (!outcome.IsCurrent || outcome.Failure != null)
-                {
-                    return false;
-                }
-
-                this.definition.ApplyCodes(wanted, outcome.Value);
-            }
-
-            this.SyncIndicatorWidths();
-            this.SyncBranchBadges();
-            this.SyncKpiBand();
-            return true;
-        }
-
         private void BindReport(DataTable rows)
         {
             if (rows != null)
@@ -926,8 +1186,12 @@ namespace Modern.Lab.Hosting.Reporting
                 rows.AcceptChanges();
             }
 
+            // 그리드에는 이 폼만 쓰는 뷰를 붙인다 — 칸 필터는 뷰에 걸리므로 받은 표(와 그 기본 뷰)는 그대로 남는다.
+            // 받은 표는 값 필터 원천(= 엑셀 내보내기 대상)에 넣어, 걸러 봐도 필터 후보와 엑셀은 받은 행 전체다. 조회 실패 때는 둘 다 비운다.
+            // 엑셀 칸은 화면 칸 그대로다.
             this.reportData = rows;
-            this.grid.DataSource = rows;
+            this.grid.FilterValueSource = rows;
+            this.grid.DataSource = rows == null ? null : new DataView(rows);
             this.RefreshCounts();
 
             this.ApplyIndicators(this.grid.SelectedItem as DataRowView);
@@ -938,15 +1202,36 @@ namespace Modern.Lab.Hosting.Reporting
             this.RefreshCounts();
         }
 
+        /// <summary>
+        /// 집계 — 묶음 칩의 행 수와 상태바의 집계(Key 고유 수 · 실패 행 수)를 칸 필터를 통과한 행으로 센다.
+        /// 상태바는 행 수 뒤에 한 줄로 잇는다(`23 rows · Requests 8 · FAIL 2`).
+        /// </summary>
         private void RefreshCounts()
         {
-            List<DataRow> visible = this.VisibleRows();
+            List<DataRow> shown = this.VisibleRows();
+            Dictionary<string, int> stages = new Dictionary<string, int>(StringComparer.Ordinal);
 
-            for (int index = 0; index < this.kpiCards.Count && index < this.kpiDefinitions.Count; index++)
+            foreach (DataRow row in shown)
             {
-                this.kpiCards[index].Value = this.kpiDefinitions[index].ValueText(this.reportData, visible);
+                string stage = ReportChain.BandOf(row);
+                int count;
+                stages.TryGetValue(stage, out count);
+                stages[stage] = count + 1;
             }
 
+            for (int index = 0; index < this.bandChips.Count && index < this.indicatorBands.Count; index++)
+            {
+                string caption = this.indicatorBands[index].Caption;
+                ModernStatusBadge chip = this.bandChips[index];
+                int count;
+                stages.TryGetValue(caption, out count);
+                chip.Text = count > 0 ? caption + " " + count.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : caption;
+                chip.Width = this.BandChipWidth(chip.Text);
+            }
+
+            this.SyncIndicatorWidth();
+
+            this.grid.StatusCountFormat = CountFormat + this.definition.CountSummary(this.reportData, shown);
             this.grid.StatusText = string.Empty;
         }
 
@@ -984,35 +1269,15 @@ namespace Modern.Lab.Hosting.Reporting
 
             DataRow row = selected == null ? null : selected.Row;
             this.lblKey.Text = this.definition.KeyText(row);
+            this.stepLine.DataSource = this.definition.Chain.Indicator(this.indicatorBands, row);
+            this.summaryLines = this.definition.SummaryOf(row);
+            this.elapsedText = this.definition.Chain.Elapsed(this.indicatorBands, row);
+            this.summaryPanel.Invalidate();
 
-            for (int index = 0; index < this.indicators.Count; index++)
+            if (this.asidePanel != null)
             {
-                this.indicators[index].DataSource = this.definition.Flows[index].Indicator(row);
+                this.asidePanel.Invalidate();
             }
-
-            for (int index = 0; index < this.keyBadges.Count; index++)
-            {
-                string badgeText = index < this.definition.BranchCount ? this.definition.BranchBadgeText(row, index) : string.Empty;
-                this.keyBadges[index].Text = badgeText;
-                this.keyBadges[index].Visible = badgeText.Length > 0;
-            }
-
-            ReportFlow.StateFlow state = this.definition.FirstStateFlow();
-
-            if (state == null)
-            {
-                this.badgeState.Visible = false;
-                return;
-            }
-
-            string code = row == null ? string.Empty : state.StateField.Text(row);
-            string text = state.StateText(code);
-            bool cancelled = state.IsCancelled(code);
-
-            this.badgeState.Text = text;
-            this.badgeState.Semantic = cancelled ? SemanticKind.Neutral : SemanticKind.None;
-            this.badgeState.ColorValue = cancelled ? string.Empty : code;
-            this.badgeState.Visible = text.Length > 0;
         }
     }
 }
