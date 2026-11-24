@@ -6,7 +6,7 @@ namespace Modern.Lab.Report
 {
     public partial class RequestReportForm
     {
-        // 리포트 정의 — 리포트가 적는 것은 제목 · 행 키 · 조건 · 리포트 엔티티 · 병합 키 · 작업 · 판정 · 표시 · 요약뿐이다.
+        // 리포트 정의 — 리포트가 적는 것은 제목 · 행 키 · 조건 · 리포트 엔티티 · 병합 키 · 분할 레일 · 작업 · 판정 · 표시 · 요약뿐이다.
         // 칸 순서 · 캡션 · 묶음은 리포트 엔티티 한 장(RequestReportEntity, Hosting Schema/Entities)이 정한다 — 칸을 더하거나 빼거나
         // 묶음을 바꾸려면 그 엔티티의 선언 줄을 고친다(묶음은 첫 칸의 .Band("…") 표시). 엔티티에 없는 응답 칸은 그리드에 보이지 않는다.
         // 묶음이 곧 단계다 — 한 줄이 왼쪽에서 오른쪽으로 읽히고, 값이 없는 칸은 비어 있다. 화면이 단계를 추리지 않는다.
@@ -43,6 +43,18 @@ namespace Modern.Lab.Report
             // 의뢰서에 하나뿐인 값(Lot · 신청 · 접수 · 물류)은 의뢰서마다 한 칸이 되고, 공정 칸은 REMAKE_TYP(PR · RE1 · RE2) 덩어리마다 한 칸이 된다 —
             // 같은 REMAKE_TYP 인 줄들은 공정 네 단계의 일시가 모두 같다. 이 줄을 지우면 아무 칸도 합치지 않는다.
             report.MergeKey(row.ReqSerialNo);
+
+            // 분할 레일 — 그리드 맨 왼쪽의 좁은 칸(머리글 W C L). 한 줄 = 만들 Lamella 하나이고, 그 줄에서 새로 시작하는 Wafer · Chip · Lamella 에 점이 선다.
+            // 위 줄과 같은 Wafer · 같은 Chip 이면 점 대신 세로선으로 이어진다. 점은 그 Id(Wafer Id · Chip Id · Lamella Id)가 있으면 채운 점, 아직 없으면 빈 점이다.
+            // 같은 Wafer = 같은 의뢰번호 + 같은 Wafer Id, 같은 Chip = 같은 Wafer 안의 같은 샘플명이다.
+            // 의뢰번호나 Wafer Id 가 빈 줄은 어느 줄과도 잇지 않고, 샘플명이 빈 줄은 Chip 줄만 잇지 않는다(Wafer 줄은 이어진다).
+            // RailSplit 줄 — Remake Type 이 바뀌면 Chip 줄을 끊는다(다시 만든 Chip 으로 본다, Wafer 줄은 이어진다). 빈 값끼리는 같은 값이다.
+            // 이 줄을 지우면 Remake Type 이 달라도 같은 샘플명이면 한 Chip 으로 잇는다. 네 줄을 모두 지우면 레일 칸이 없다.
+            report.RailCaption = "W C L";
+            report.RailLane(row.WaferId, row.ReqSerialNo, row.WaferId);
+            report.RailLane(row.ChipId, row.SampleNm);
+            report.RailSplit(row.RemakeTyp);
+            report.RailLeaf(row.WfId);
 
             // 작업 — 준비 · 시작 · 종료 세 일시가 화면에서 칸 하나다. 머리글은 작업 이름이고 값은 가장 뒤 상태와 그 일시다(Job Start 2026-11-22 08:30).
             // 시작은 파란 알약 + 도는 테두리, 준비는 옅은 파란 알약, 종료는 글자다. 정렬 · 필터 · 찾기 · 엑셀은 이 글자 그대로다.

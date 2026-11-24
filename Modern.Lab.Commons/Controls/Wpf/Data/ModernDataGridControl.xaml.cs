@@ -968,7 +968,7 @@ namespace Modern.Lab.Controls.Wpf.Data
             return this.DefinitionOf(this.InnerDataGrid.CurrentCell.Column);
         }
 
-        // 데이터를 담은 컬럼인지 — 체크박스/버튼/스피너는 상태 표시라 복사 대상이 아니다.
+        // 데이터를 담은 컬럼인지 — 체크박스/버튼/스피너/분할 레일은 상태 표시라 복사 대상이 아니다.
         private static bool IsCopyableColumn(ModernDataGridColumn definition)
         {
             if (definition == null || string.IsNullOrEmpty(definition.DataPropertyName))
@@ -978,7 +978,8 @@ namespace Modern.Lab.Controls.Wpf.Data
 
             return definition.Kind != GridColumnKind.CheckBox
                     && definition.Kind != GridColumnKind.Button
-                    && definition.Kind != GridColumnKind.Spinner;
+                    && definition.Kind != GridColumnKind.Spinner
+                    && definition.Kind != GridColumnKind.Rail;
         }
 
         // 셀 표시 텍스트 — 화면과 같은 서식(Format)을 적용한다.

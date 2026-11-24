@@ -23,6 +23,8 @@ namespace Modern.Lab.Hosting.Reporting
     /// 줄마다 값이 있는 가장 오른쪽 칸의 묶음(<c>Band</c>)이 그 줄의 "지금 단계"이고, 단계별 행 수를 세는 데만 쓴다.
     /// 오른쪽은 그리드에 실제로 놓인 칸 순서로 본다.
     /// 인디케이터는 일시 칸 하나 · 작업 하나가 단계 하나이고, 모든 묶음의 단계가 첫 단계부터 마지막 단계까지 한 줄로 이어진다.
+    /// 분할 레일(2026-11-24)은 그리드 맨 왼쪽의 좁은 그림 칸이다 — 줄(lane)마다 이웃 행이 같은 묶음이면 세로선으로 잇고 묶음의 첫 행에 점을 찍는다.
+    /// 틀은 줄마다 묶음 키 칸 하나를 채우고(키 칸의 값을 이은 것), 그리드의 레일 칸이 화면에 보이는 순서로 이웃 행의 그 값을 견준다.
     /// </summary>
     internal sealed class ReportChain
     {
@@ -42,6 +44,9 @@ namespace Modern.Lab.Hosting.Reporting
         private const string StepTimeFormat = "MM-dd HH:mm";
         private const string YesValue = "Y";
         private const string JobCaptionPrefix = "Job ";
+        internal const string RailColumn = "SPLIT_RAIL";
+        private const string RailKeyPrefix = "SPLIT_RAIL_KEY_";
+        private const string RailKeySeparator = "\u001F";
 
         private static readonly string[] TimeSuffixes = { "_TM", "_DT" };
         private static readonly string[] PhaseNames = { "Prep", "Start", "End" };
@@ -49,8 +54,11 @@ namespace Modern.Lab.Hosting.Reporting
         private readonly List<Job> jobs = new List<Job>();
         private readonly List<Field> judges = new List<Field>();
         private readonly List<Mark> marks = new List<Mark>();
+        private readonly List<RailLane> railLanes = new List<RailLane>();
         private readonly List<Field> extraTimes = new List<Field>();
         private readonly List<ShownCell> shownCells = new List<ShownCell>();
+        private Field railLeaf;
+        private string railCaption = string.Empty;
         private string failValue = string.Empty;
 
         internal bool HasJudges
@@ -61,6 +69,18 @@ namespace Modern.Lab.Hosting.Reporting
         internal string FailValue
         {
             get { return this.failValue; }
+        }
+
+        internal string RailCaption
+        {
+            get { return this.railCaption; }
+            set { this.railCaption = value ?? string.Empty; }
+        }
+
+        /// <summary>분할 레일을 적었는지 — 줄이나 행 점 중 하나라도 적었으면 그리드 맨 앞에 레일 칸이 선다.</summary>
+        internal bool HasRail
+        {
+            get { return this.railLanes.Count > 0 || this.railLeaf != null; }
         }
 
         /// <summary>응답 표에 판정 칸이 하나라도 있는지 — 없으면 실패 행 수를 셀 수 없다.</summary>
@@ -94,13 +114,32 @@ namespace Modern.Lab.Hosting.Reporting
             this.marks.Add(new Mark(id, hold, scrap));
         }
 
+        internal void AddRailLane(Field dot, Field[] keys)
+        {
+            this.railLanes.Add(new RailLane(dot, keys ?? new Field[0], RailKeyPrefix + this.railLanes.Count.ToString(CultureInfo.InvariantCulture)));
+        }
+
+        /// <summary>바로 앞에 적은 줄을 끊는 칸을 더한다. 줄을 아직 적지 않았으면 아무 일도 하지 않는다.</summary>
+        internal void AddRailSplit(Field[] fields)
+        {
+            if (this.railLanes.Count > 0)
+            {
+                this.railLanes[this.railLanes.Count - 1].AddSplits(fields ?? new Field[0]);
+            }
+        }
+
+        internal void SetRailLeaf(Field dot)
+        {
+            this.railLeaf = dot;
+        }
+
         internal void AddTimes(Field[] fields)
         {
             this.extraTimes.AddRange(fields ?? new Field[0]);
         }
 
         /// <summary>
-        /// 응답 표에 틀의 보조 칸(작업 칸과 그 배지 색 · 도는 테두리, 판정 · 표시 칸의 배지 색, 지금 단계)을 만든다. 값은 <see cref="FillRows"/> 가 채운다.
+        /// 응답 표에 틀의 보조 칸(작업 칸과 그 배지 색 · 도는 테두리, 판정 · 표시 칸의 배지 색, 지금 단계, 분할 레일과 그 묶음 키)을 만든다. 값은 <see cref="FillRows"/> 가 채운다.
         /// 그리드 칸을 만들기 전에 불러야 한다 — 작업 칸이 표에 있어야 그리드 칸이 된다.
         /// </summary>
         internal void EnsureColumns(DataTable rows)
@@ -133,6 +172,17 @@ namespace Modern.Lab.Hosting.Reporting
             foreach (Mark mark in this.marks)
             {
                 TableHelper.EnsureColumn(rows, mark.ColorColumn, typeof(string));
+            }
+
+            // 분할 레일 — 그림 칸 하나(값은 비어 있다)와 줄마다의 묶음 키 칸. 키 칸은 그리드 칸이 되지 않는다(레일이 읽기만 한다).
+            if (this.HasRail)
+            {
+                TableHelper.EnsureColumn(rows, RailColumn, typeof(string));
+
+                foreach (RailLane lane in this.railLanes)
+                {
+                    TableHelper.EnsureColumn(rows, lane.KeyColumn, typeof(string));
+                }
             }
         }
 
@@ -242,6 +292,23 @@ namespace Modern.Lab.Hosting.Reporting
                 {
                     columns.Column(field.Name).Format(TimeFormat);
                 }
+            }
+
+            // 분할 레일 — 그리드의 레일 칸(GridColumnKind.Rail)으로 그린다. 값이 없는 그림 칸이라 칸 필터를 끄고, 위 작은 글씨도 없다.
+            if (this.HasRail)
+            {
+                string keyMembers = string.Join(",", this.RailKeyColumns());
+                string dotMembers = string.Join(",", this.RailDotColumns());
+
+                ReportDefinition.Each(columns, new[] { RailColumn }, column =>
+                {
+                    column.Kind = GridColumnKind.Rail;
+                    column.HeaderText = this.railCaption;
+                    column.TopLabel = string.Empty;
+                    column.AllowFilter = false;
+                    column.RailKeyMembers = keyMembers;
+                    column.RailDotMembers = dotMembers;
+                });
             }
         }
 
@@ -560,6 +627,12 @@ namespace Modern.Lab.Hosting.Reporting
                         : colors.Plain;
             }
 
+            // 분할 레일의 묶음 키 — 줄마다 키 칸의 값을 이은 것. 레일 칸이 이웃 행의 이 값을 견준다.
+            foreach (RailLane lane in this.railLanes)
+            {
+                row[lane.KeyColumn] = lane.KeyOf(row);
+            }
+
             // 지금 단계 — 값이 있는 가장 오른쪽 칸의 묶음(작업 칸은 위에서 채운 한 칸의 값으로 본다).
             string endBand = string.Empty;
 
@@ -577,6 +650,32 @@ namespace Modern.Lab.Hosting.Reporting
         private static string HexOf(System.Drawing.Color color)
         {
             return string.Format(CultureInfo.InvariantCulture, "#{0:X2}{1:X2}{2:X2}", color.R, color.G, color.B);
+        }
+
+        private string[] RailKeyColumns()
+        {
+            List<string> names = new List<string>();
+
+            foreach (RailLane lane in this.railLanes)
+            {
+                names.Add(lane.KeyColumn);
+            }
+
+            return names.ToArray();
+        }
+
+        // 점 판정 칸 — 줄 순서대로, 마지막에 행 점의 칸. 적지 않은 자리는 빈 이름이다(그 점은 채운 점이다).
+        private string[] RailDotColumns()
+        {
+            List<string> names = new List<string>();
+
+            foreach (RailLane lane in this.railLanes)
+            {
+                names.Add(lane.Dot == null ? string.Empty : lane.Dot.Name);
+            }
+
+            names.Add(this.railLeaf == null ? string.Empty : this.railLeaf.Name);
+            return names.ToArray();
         }
 
         private Job JobOf(Field field)
@@ -884,6 +983,65 @@ namespace Modern.Lab.Hosting.Reporting
             internal string ColorColumn
             {
                 get { return this.id.Name + ColorSuffix; }
+            }
+        }
+
+        /// <summary>
+        /// 분할 레일의 줄 하나 — 점 판정 칸 · 묶음 키 칸들 · 끊는 칸들. 키 칸은 하나라도 비면 그 행이 어느 행과도 이어지지 않고,
+        /// 끊는 칸은 값이 다르면 끊되 빈 값끼리는 같은 값이다.
+        /// </summary>
+        private sealed class RailLane
+        {
+            private readonly Field dot;
+            private readonly Field[] keys;
+            private readonly List<Field> splits = new List<Field>();
+            private readonly string keyColumn;
+
+            internal RailLane(Field dot, Field[] keys, string keyColumn)
+            {
+                this.dot = dot;
+                this.keys = keys;
+                this.keyColumn = keyColumn;
+            }
+
+            internal Field Dot
+            {
+                get { return this.dot; }
+            }
+
+            internal string KeyColumn
+            {
+                get { return this.keyColumn; }
+            }
+
+            internal void AddSplits(Field[] fields)
+            {
+                this.splits.AddRange(fields);
+            }
+
+            /// <summary>묶음 키 — 키 칸의 값에 끊는 칸의 값을 이은 것. 키 칸이 하나라도 비면 빈 글자(어느 행과도 이어지지 않는다).</summary>
+            internal string KeyOf(DataRow row)
+            {
+                List<string> parts = new List<string>();
+
+                foreach (Field key in this.keys)
+                {
+                    string value = CellOf(row, key.Name);
+
+                    if (value.Length == 0)
+                    {
+                        return string.Empty;
+                    }
+
+                    parts.Add(value);
+                }
+
+                foreach (Field split in this.splits)
+                {
+                    parts.Add(CellOf(row, split.Name));
+                }
+
+                return string.Join(RailKeySeparator, parts.ToArray());
             }
         }
 

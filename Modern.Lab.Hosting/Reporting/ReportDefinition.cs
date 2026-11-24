@@ -65,6 +65,16 @@ namespace Modern.Lab.Hosting.Reporting
 
         public bool Collapsible { get; set; }
 
+        /// <summary>
+        /// 분할 레일의 머리글 — 줄마다 한 글자씩 띄어 적는다(예: <c>W C L</c>). 레일은 그리드 맨 왼쪽의 좁은 그림 칸이고 묶음 이름이 없다.
+        /// 줄(<see cref="RailLane"/>)이나 행 점(<see cref="RailLeaf"/>)을 적었을 때만 선다.
+        /// </summary>
+        public string RailCaption
+        {
+            get { return this.chain.RailCaption; }
+            set { this.chain.RailCaption = value; }
+        }
+
         internal IList<ReportCondition> Conditions
         {
             get { return this.conditions; }
@@ -291,6 +301,35 @@ namespace Modern.Lab.Hosting.Reporting
         }
 
         /// <summary>
+        /// 분할 레일의 줄 하나 — 바깥 묶음부터 적는다(예: Wafer 다음 Chip). <paramref name="keys"/> 의 값이 모두 같은 이웃 행은 같은 묶음이라
+        /// 세로선으로 이어지고, 묶음의 첫 행에 점이 선다. 안쪽 줄은 바깥 줄도 같을 때만 이어진다. 키가 하나라도 빈 행은 어느 행과도 이어지지 않는다.
+        /// 점은 <paramref name="dot"/> 칸에 값이 있으면 채운 점, 없으면 빈 점이다. 이웃은 화면에 보이는 순서로 본다 — 칸 필터 · 정렬 뒤에도 맞는다.
+        /// 레일 칸은 조회 전에도 보이고, 엑셀 · 복사 · 칸 필터 · 찾기에는 나가지 않는다. **줄도 행 점도 적지 않으면 레일 칸이 없다.**
+        /// </summary>
+        public ReportDefinition RailLane(Field dot, params Field[] keys)
+        {
+            this.chain.AddRailLane(dot, keys);
+            return this;
+        }
+
+        /// <summary>
+        /// 바로 앞에 적은 줄을 끊는 칸 — 이 칸의 값이 달라지는 자리에서 그 줄이 끊기고 새 점이 선다(예: Remake Type 이 바뀌면 다시 만든 Chip).
+        /// 키와 달리 빈 값끼리는 같은 값이다. 이 선언을 지우면 그 칸으로는 끊지 않는다.
+        /// </summary>
+        public ReportDefinition RailSplit(params Field[] fields)
+        {
+            this.chain.AddRailSplit(fields);
+            return this;
+        }
+
+        /// <summary>분할 레일의 행 점(맨 오른쪽 줄) — 행마다 하나 서고, <paramref name="dot"/> 칸에 값이 있으면 채운 점, 없으면 빈 점이다.</summary>
+        public ReportDefinition RailLeaf(Field dot)
+        {
+            this.chain.SetRailLeaf(dot);
+            return this;
+        }
+
+        /// <summary>
         /// 병합 키 — 이 칸의 값이 같은 이웃 행을 한 묶음(예: 의뢰서)으로 보고, 그 안에서 위아래 값이 같은 칸을 모두 한 칸으로 합쳐 보인다
         /// (그리드의 <c>MergeKeyMember</c> + 모든 칸 <c>MergeCells</c>). 묶음을 넘어서는 값이 같아도 합치지 않고, 빈 칸과 키가 빈 줄은 합치지 않는다.
         /// 합친 칸을 누르면 그 덩어리의 줄이 모두 하이라이트된다(선택은 누른 줄 하나 그대로다). **적지 않으면 아무 칸도 합치지 않는다.**
@@ -414,11 +453,12 @@ namespace Modern.Lab.Hosting.Reporting
             }
 
             // 병합 키를 적었으면 모든 칸을 합칠 수 있게 둔다 — 그리드가 키가 같은 행 안에서 값이 같은 칸만 합친다.
+            // 분할 레일은 값이 없는 그림 칸이라 합치지 않는다(합친 덮개가 줄과 점을 가린다).
             if (this.mergeKeyMember.Length > 0)
             {
                 foreach (ModernDataGridColumn column in columns.ToArray())
                 {
-                    column.MergeCells = true;
+                    column.MergeCells = column.Kind != GridColumnKind.Rail;
                 }
             }
 
@@ -568,8 +608,13 @@ namespace Modern.Lab.Hosting.Reporting
             HashSet<string> taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             List<string> leading = new List<string>();
 
-            // 맨 앞 — 묶음 표시가 없는 Key 칸(있을 때). 머리 묶음 이름이 없고 고정하지 않는다.
+            // 맨 앞 — 분할 레일(적었을 때)과 묶음 표시가 없는 Key 칸(있을 때). 머리 묶음 이름이 없고 고정하지 않는다.
             // 묶음 표시가 있는 Key 칸은 엔티티 선언 순서대로 제 묶음 안에 선다(2026-11-21).
+            if (this.chain.HasRail)
+            {
+                leading.Add(ReportChain.RailColumn);
+            }
+
             foreach (Field field in this.keyFields)
             {
                 if (field.BandSetting == null)
