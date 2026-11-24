@@ -1192,10 +1192,6 @@ namespace Modern.Lab.Samples
                     this.ShowRfIdDialog(row);
                     break;
 
-                case DurableManagementPresenter.ActionExchange:
-                    this.OpenCarrierEditor(row, CarrierEditEntryMode.DurableExchange);
-                    break;
-
                 case DurableManagementPresenter.ActionEdit:
                     this.OpenCarrierEditor(row);
                     break;

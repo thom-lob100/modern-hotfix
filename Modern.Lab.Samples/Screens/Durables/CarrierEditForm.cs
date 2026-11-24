@@ -79,22 +79,13 @@ namespace Modern.Lab.Samples
             this.cboSource.Enabled = !this.SourceLocked;
             this.cboTarget.Enabled = !this.IsAlign;
 
-            if (this.IsExchange)
-            {
-                this.ApplyExchangeChrome();
-            }
-            else if (this.IsAlign)
+            if (this.IsAlign)
             {
                 this.ApplyAlignChrome();
             }
 
             this.InitializeModernForm(this.midPanel, false);
             this.RegisterRefreshShortcut(this.btnRefresh);
-        }
-
-        private void ApplyExchangeChrome()
-        {
-            this.Text = "Carrier Exchange";
         }
 
         private void ApplyAlignChrome()
@@ -109,11 +100,6 @@ namespace Modern.Lab.Samples
             get { return this.entryMode != CarrierEditEntryMode.Standalone; }
         }
 
-        private bool IsExchange
-        {
-            get { return this.entryMode == CarrierEditEntryMode.DurableExchange; }
-        }
-
         private bool IsAlign
         {
             get { return this.entryMode == CarrierEditEntryMode.DurableAlign; }
@@ -121,7 +107,7 @@ namespace Modern.Lab.Samples
 
         private bool ManualStaging
         {
-            get { return !this.IsExchange && !this.IsAlign; }
+            get { return !this.IsAlign; }
         }
 
         private string SourceRole
@@ -431,7 +417,7 @@ namespace Modern.Lab.Samples
                 }
                 else
                 {
-                    DataTable targets = this.BuildTargets(carriers, sourceId, selectedSource);
+                    DataTable targets = this.BuildTargets(carriers, sourceId);
 
                     this.cboTarget.DisplayMember = CarrierEditPresenter.LabelColumn;
                     this.cboTarget.ValueMember = Schemas.Durable.ValueField.Name;
@@ -474,7 +460,7 @@ namespace Modern.Lab.Samples
             }));
         }
 
-        private DataTable BuildTargets(DataTable carriers, string sourceId, DataRowView selectedSource)
+        private DataTable BuildTargets(DataTable carriers, string sourceId)
         {
             if (this.IsAlign)
             {
@@ -489,12 +475,7 @@ namespace Modern.Lab.Samples
                 return same;
             }
 
-            DataTable targets = CarrierEditPresenter.BuildTargetCandidates(
-                    carriers,
-                    sourceId,
-                    this.IsExchange
-                            ? (selectedSource == null ? null : selectedSource.Row)
-                            : null);
+            DataTable targets = CarrierEditPresenter.BuildTargetCandidates(carriers, sourceId);
             this.RemoveOtherFabTargets(targets);
             return targets;
         }
@@ -544,7 +525,6 @@ namespace Modern.Lab.Samples
                 done();
             }
 
-            this.RebuildExchangeStaging();
             this.RebuildAlignStaging();
         }
 
@@ -648,21 +628,6 @@ namespace Modern.Lab.Samples
             {
                 onApplied();
             }
-        }
-
-        private static string ExchangeStatusText(bool sourceHasWafers, int stagedCount)
-        {
-            if (!sourceHasWafers)
-            {
-                return "Source carrier is empty — nothing to exchange.";
-            }
-
-            if (stagedCount == 0)
-            {
-                return "Pick a target carrier with room for the whole source.";
-            }
-
-            return stagedCount.ToString("N0") + " item(s) staged — the whole source moves as one.";
         }
 
         private void ClearSourceMapState()
@@ -776,10 +741,6 @@ namespace Modern.Lab.Samples
                 this.lblActionStatus.Text = this.CountSlotChanges().ToString("N0")
                         + " wafers change slots · Drag onto an empty slot to move, onto a wafer to swap.";
             }
-            else if (this.IsExchange)
-            {
-                this.lblActionStatus.Text = ExchangeStatusText(sourceHasWafers, stagedCount);
-            }
             else if (selectedTargetPreview)
             {
                 this.lblActionStatus.Text = this.selectedTargetPreviewKeys.Count.ToString("N0")
@@ -824,11 +785,6 @@ namespace Modern.Lab.Samples
         {
             get
             {
-                if (this.IsExchange)
-                {
-                    return "Exchange";
-                }
-
                 return this.IsAlign ? "Align" : "Move";
             }
         }
@@ -1435,47 +1391,6 @@ namespace Modern.Lab.Samples
             this.RenderSelections();
         }
 
-        private void RebuildExchangeStaging()
-        {
-            if (!this.IsExchange)
-            {
-                return;
-            }
-
-            List<string> proposed = this.CollectMovableSourceKeys();
-            this.stageCapacityReason = string.Empty;
-
-            if (proposed.Count > 0)
-            {
-                if (this.targetData == null || this.TargetId().Length == 0)
-                {
-                    proposed.Clear();
-                }
-                else
-                {
-                    this.stageCapacityReason = CarrierEditPresenter.StagingCapacityReason(
-                            this.SelectedDurableTyp(), this.targetData, this.CollectWafers(proposed));
-
-                    if (this.stageCapacityReason.Length > 0)
-                    {
-                        proposed.Clear();
-                    }
-                }
-            }
-
-            if (SameKeys(this.stagedKeys, proposed))
-            {
-                return;
-            }
-
-            this.stagedKeys.Clear();
-            this.stagedKeys.AddRange(proposed);
-            this.selectedSourceKeys.Clear();
-            this.selectedTargetPreviewKeys.Clear();
-            this.RebuildStagedPreview();
-            this.RenderSelections();
-        }
-
         private List<string> CollectMovableSourceKeys()
         {
             List<string> keys = new List<string>();
@@ -1897,13 +1812,6 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            string exchangeLotId = string.Empty;
-
-            if (this.IsExchange && !this.TryExchangeLotId(this.stagedWafers, out exchangeLotId))
-            {
-                return;
-            }
-
             DataTable plan = CarrierEditPresenter.BuildMovePlan(this.stagedWafers, this.previewSourceKeyByTargetKey);
 
             if (!CarrierEditPresenter.PlanIsComplete(plan))
@@ -1941,27 +1849,6 @@ namespace Modern.Lab.Samples
 
             this.stagedWafers = null;
             this.MoveBetween(source, target, wafers, plan, "Nothing to move.");
-        }
-
-        private bool TryExchangeLotId(DataTable wafers, out string lotId)
-        {
-            List<string> lots = DistinctLotIds(wafers);
-
-            if (lots.Count == 1)
-            {
-                lotId = lots[0];
-                return true;
-            }
-
-            lotId = string.Empty;
-
-            this.ShowWarningMessage(
-                    lots.Count == 0
-                            ? "The wafers to exchange have no lot. Exchange was not sent."
-                            : "The wafers to exchange belong to " + lots.Count.ToString("N0") + " lots ("
-                                    + string.Join(", ", lots.ToArray())
-                                    + "). Exchange sends one lot, so it was not sent. Contact support to confirm which lot to exchange.");
-            return false;
         }
 
         private const string AlignNothingChanged = "Drag a wafer to an empty slot, or onto another wafer to swap.";
@@ -2095,11 +1982,6 @@ namespace Modern.Lab.Samples
         private DataActionResult MoveWafers(
                 string durableTyp, DataRow source, DataRow target, DataTable wafers, DataTable plan, string description)
         {
-            if (this.IsExchange)
-            {
-                return this.ExchangeDurableWafers(source, target, wafers, plan, description);
-            }
-
             if (this.IsAlign)
             {
                 return this.AlignDurableWafers(source, plan, description);
@@ -2136,9 +2018,7 @@ namespace Modern.Lab.Samples
             else if (source != null)
             {
                 selected.ImportRow(source);
-                DataTable targets = this.IsExchange
-                        ? DurableManagementPresenter.ExchangeTargets(received, source)
-                        : DurableManagementPresenter.EditTargets(received, source);
+                DataTable targets = DurableManagementPresenter.EditTargets(received, source);
 
                 foreach (DataRow target in targets.Rows)
                 {
@@ -2199,11 +2079,6 @@ namespace Modern.Lab.Samples
             if (reason.Length > 0)
             {
                 return reason;
-            }
-
-            if (mode == CarrierEditEntryMode.DurableExchange)
-            {
-                return ExchangeReason(mode, sourceCarrier, targetCarrier, durableTyp, source, target, staged);
             }
 
             return mode == CarrierEditEntryMode.DurableAlign

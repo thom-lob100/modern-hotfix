@@ -17,7 +17,7 @@ namespace Modern.Lab.Samples
         // 판정은 이 파일에서 끝난다 — 본체는 DurableActionReason 결과를 버튼·메뉴에 적용하고, 실행 직전에 다시 부른다.
         // 목록 조회가 실패한 뒤에는 모든 액션이 닫힌다(listReady — 조회 시작 때 내려가 성공 응답에만 올라간다). 조회 중에는 버튼을
         // 다시 그리지 않고(깜빡임, 2026-10-30) 실행 직전 검사와 로딩 덮개만 이 값을 본다. contents 는 선택 지속재의 내용물 표(GetDurableSlotList 전부) —
-        // Exchange 의 Lot 수 · Deassign 의 Lot 조건 · Assign 의 빈 자리 계산이 읽고, 받는 중(null)이면 Exchange · Assign · Deassign 만 닫힌다.
+        // Deassign 의 Lot 조건 · Assign 의 빈 자리 계산이 읽고, 받는 중(null)이면 Assign · Deassign 만 닫힌다.
 
         private const string DurableEntityName = "Durable";
         private const string LotEntityName = "Lot";
@@ -33,13 +33,12 @@ namespace Modern.Lab.Samples
             ActionRule.Value(DurableEntityName, Schemas.Durable.MesProcStatCd, Schemas.Durable.MesProcStatCd.Idle)
         };
 
-        // Exchange · Align · Edit 의 Source 공통 — 회사 조건(2026-09-28): Normal · Idle · Full 또는 Partial · InUse.
+        // Edit · Align 의 Source 공통 — 회사 조건(2026-09-28): Normal · Idle · Full 또는 Partial · InUse.
         // Full 또는 Partial 이 "비어 있지 않다"(WF_LOAD_STAT_CD ≠ Free)를 겸한다.
-        // Target 조건(Exchange · Edit 모두 Free·Available 또는 Partial·InUse. Exchange 는 Source 내용물이 전부 들어갈
-        // 빈 자리가 있어야 한다 — 비어 있지 않아도 된다, 2026-11-24)은 후보 목록이 거른다 —
-        // DurableManagementPresenter.Targets 와 CarrierEditPresenter.BuildTargetCandidates.
+        // Target 조건(Free·Available 또는 Partial·InUse 이고 빈 자리가 하나 이상)은 후보 목록이 거른다 —
+        // DurableManagementPresenter.EditTargets 와 CarrierEditPresenter.BuildTargetCandidates.
         // 목록 필드가 아니라 메서드다 — 부를 때마다 새 규칙을 만들어 액션마다 자기 목록을 갖게 한다(2026-11-24).
-        // 같은 규칙을 여러 액션 목록이 함께 쓰면, 조건이 더 많은 목록(Edit)에 통째로 들어간 목록(Exchange · Align)을
+        // 같은 규칙 개체를 여러 액션 목록이 함께 쓰면, 한쪽 목록에 통째로 들어간 목록을
         // 안내 창이 도우미 목록으로 보고 숨긴다. 조건은 여기 한 군데만 고친다.
         private static ActionRule[] SourceRules()
         {
@@ -53,21 +52,15 @@ namespace Modern.Lab.Samples
             };
         }
 
-        // Exchange 는 Durable 의 내용물 전체를 옮긴다(FOUP · TRAY, 2026-11-19 사용자 "모든게 다 TRAY도 되야해"). 내용물에 Lot 이 둘 이상이면 닫는다(ExchangeContentsReason — Exchange 전문은 LOT_ID 하나를 싣는다,
-        // 여러 Lot 이 든 Durable 은 Edit 으로 옮긴다. 2026-11-04 사용자 지시). 내용물 표에 걸친 판정이라 값 규칙이 아니고 안내 창에는 나오지 않는다.
-        private static readonly ActionRule[] ExchangeRules = SourceRules();
-
-        // Align 은 Durable 하나(FOUP · TRAY, 2026-11-19) 안에서 자리를 바꾼다(2026-11-18 사용자). 열리는 조건은 Exchange · Edit 의 Source 와 같다 — 회사 조건이 다르면 여기에 적는다.
+        // Align 은 Durable 하나(FOUP · TRAY, 2026-11-19) 안에서 자리를 바꾼다(2026-11-18 사용자). 열리는 조건은 Edit 의 Source 와 같다 — 회사 조건이 다르면 여기에 적는다.
         // Broken 은 막지 않는다 — Carrier Edit 이 제자리에 남기고 나머지만 옮긴다(CarrierEditForm.IsBrokenSubProdTyp).
         private static readonly ActionRule[] AlignRules = SourceRules();
 
-        // Edit 은 우리 공장 지속재에만 연다 — FR_FAB_ID 는 존재 규칙이라 공백을 뺀 내용이 없어야 한다(2026-09-06).
-        private static readonly ActionRule[] EditRules = Join(
-            new ActionRule[]
-            {
-                ActionRule.Empty(DurableEntityName, Schemas.Durable.FrFabId)
-            },
-            SourceRules());
+        // Edit 은 내용물을 Lot 단위로 다른 Durable 로 옮긴다(FOUP · TRAY). 전부 옮기는 것도 Edit 이다 —
+        // Exchange 를 없애고 이 하나로 합쳤다(2026-11-25 사용자 "하나로 합치자").
+        // 다른 공장에서 온 Durable 에도 연다(그 전에는 FR_FAB_ID 가 비어 있어야 했다, 2026-09-06) —
+        // 그 내용물을 우리 Durable 로 옮기는 길이 이것 하나다. Target 은 우리 공장 Durable 만 나온다(CarrierEditForm.IsTargetOfCurrentFab).
+        private static readonly ActionRule[] EditRules = SourceRules();
 
         // Manual Out — 스토커(STB) 안의 지속재를 자기 스토커(STB)의 아웃포트로 보낸다(사용자 2026-11-19 정의). 조건은 2026-11-09 에 Manual In 으로 받은 것이다(2026-11-19 맞바꿈):
         // 스토커에 있고(LOC_NM = InStocker) 위치 장비(자기 스토커)가 있으며(EQP_ID 있음) 폐기 아니고 반송이 걸려 있지 않은(TRANS_YN = N — 컬럼이 없거나 비어도 막는다) 지속재.
@@ -225,11 +218,6 @@ namespace Modern.Lab.Samples
             string reason = ActionRule.Check(CommonRules, durable, NoDurableSelected)
                     ?? ActionRule.Check(RulesFor(actionKey), durable, NoDurableSelected);
 
-            if (reason == null && actionKey == DurableManagementPresenter.ActionExchange)
-            {
-                reason = ExchangeContentsReason(contents);
-            }
-
             if (reason == null && actionKey == DurableManagementPresenter.ActionDeassign)
             {
                 reason = DeassignContentsReason(contents);
@@ -241,31 +229,6 @@ namespace Modern.Lab.Samples
             }
 
             return reason;
-        }
-
-        // 내용물의 Lot 이 둘 이상이면 막는다 — Exchange 전문은 LOT_ID 하나만 싣는다. Lot 이 없거나 하나면 연다(Carrier Editor 가 다시 본다).
-        // 깨진 단위(BrokenWafer · BrokenChip)가 하나라도 있어도 막는다 — 장비로 옮길 수 없어 내용물 전부를 옮기는 Exchange 를 쓰지 않는다(2026-11-18 사용자).
-        // 판정은 Carrier Edit 과 같은 CarrierEditForm.IsBrokenSubProdTyp 이다.
-        private static string ExchangeContentsReason(DataTable contents)
-        {
-            if (contents == null)
-            {
-                return ContentsLoading;
-            }
-
-            foreach (DataRow row in contents.Rows)
-            {
-                if (CarrierEditForm.IsBrokenSubProdTyp(Schemas.DurableWafer.SubProdTyp.Text(row)))
-                {
-                    return "The durable holds broken wafers. Exchange cannot move them. Use Edit.";
-                }
-            }
-
-            int lots = DurableDeassignDialogForm.DistinctLotIds(contents).Length;
-
-            return lots > 1
-                    ? "The durable holds " + lots.ToString("N0") + " lots. Exchange sends one lot. Use Edit."
-                    : null;
         }
 
         // 내용물의 모든 Lot 이 WAIT 이고 (Released 이면서 NotOnHold) 또는 Scrapped · Emptied 여야 연다. Lot 이 하나도 없으면 막는다.
@@ -334,9 +297,6 @@ namespace Modern.Lab.Samples
             {
                 case DurableManagementPresenter.ActionRfId:
                     return RfIdRules;
-
-                case DurableManagementPresenter.ActionExchange:
-                    return ExchangeRules;
 
                 case DurableManagementPresenter.ActionEdit:
                     return EditRules;

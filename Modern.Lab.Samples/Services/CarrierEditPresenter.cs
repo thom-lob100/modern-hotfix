@@ -286,12 +286,6 @@ namespace Modern.Lab.Samples.Services
 
         internal static DataTable BuildTargetCandidates(DataTable carriers, string sourceId)
         {
-            return BuildTargetCandidates(carriers, sourceId, null);
-        }
-
-        internal static DataTable BuildTargetCandidates(
-                DataTable carriers, string sourceId, DataRow exchangeSource)
-        {
             DataTable targets = carriers == null ? new DataTable() : carriers.Clone();
 
             if (carriers == null)
@@ -312,9 +306,7 @@ namespace Modern.Lab.Samples.Services
 
                 bool accepted = Schemas.Durable.IsNormalIdle(row)
                         && (Schemas.Durable.IsFreeAvailable(row) || Schemas.Durable.IsPartialInUse(row))
-                        && (exchangeSource == null
-                                ? HasAvailableSlot(row)
-                                : AcceptsWholeCarrier(row, exchangeSource));
+                        && HasAvailableSlot(row);
 
                 if (accepted)
                 {
@@ -323,25 +315,6 @@ namespace Modern.Lab.Samples.Services
             }
 
             return targets;
-        }
-
-        internal static bool AcceptsWholeCarrier(DataRow candidate, DataRow source)
-        {
-            return Fits(candidate, source, Schemas.Durable.FoupCapa.Name, Schemas.Durable.FoupLotQty.Name)
-                    && Fits(candidate, source, Schemas.Durable.StubCapa.Name, Schemas.Durable.StubLotQty.Name)
-                    && Fits(candidate, source, Schemas.Durable.LccCapa.Name, Schemas.Durable.LccLotQty.Name);
-        }
-
-        private static bool Fits(DataRow candidate, DataRow source, string capacityColumn, string usedColumn)
-        {
-            return Count(candidate, capacityColumn) - Count(candidate, usedColumn) >= Count(source, usedColumn);
-        }
-
-        private static int Count(DataRow row, string column)
-        {
-            int value;
-
-            return int.TryParse(TableHelper.CellText(row, column).Trim(), out value) ? value : 0;
         }
 
         internal static bool HasAvailableSlot(DataRow row)

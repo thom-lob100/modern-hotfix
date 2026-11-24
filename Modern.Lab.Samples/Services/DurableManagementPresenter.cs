@@ -21,7 +21,6 @@ namespace Modern.Lab.Samples.Services
         public const string ActionRelease = "Release";
         public const string ActionAdjust = "Adjust";
         public const string ActionRfId = "RfId";
-        public const string ActionExchange = "Exchange";
         public const string ActionEdit = "Edit";
         public const string ActionAlign = "Align";
         public const string ActionAssign = "Assign";
@@ -56,7 +55,6 @@ namespace Modern.Lab.Samples.Services
                     new DurableAction(ActionRelease, "Release", true),
                     new DurableAction(ActionAdjust, "Adjust", true),
                     new DurableAction(ActionRfId, "RFID", true),
-                    new DurableAction(ActionExchange, "Exchange", true),
                     new DurableAction(ActionEdit, "Edit", true),
                     new DurableAction(ActionAlign, AlignLabel, true),
                     new DurableAction(ActionAssign, "Assign", true),
@@ -88,7 +86,6 @@ namespace Modern.Lab.Samples.Services
         public static readonly IList<DurableAction> MoveWaferActions =
                 new List<DurableAction>
                 {
-                    Of(ActionExchange),
                     Of(ActionEdit),
                     Of(ActionAlign),
                     Of(ActionAssign),
@@ -261,17 +258,7 @@ namespace Modern.Lab.Samples.Services
             return true;
         }
 
-        public static DataTable ExchangeTargets(DataTable durables, DataRow source)
-        {
-            return Targets(durables, source, false);
-        }
-
         public static DataTable EditTargets(DataTable durables, DataRow source)
-        {
-            return Targets(durables, source, true);
-        }
-
-        private static DataTable Targets(DataTable durables, DataRow source, bool countsRequired)
         {
             DataTable targets = durables == null ? new DataTable() : durables.Clone();
 
@@ -290,9 +277,8 @@ namespace Modern.Lab.Samples.Services
                     continue;
                 }
 
-                if (countsRequired
-                        && (!ResponseColumns.IsInteger(TableHelper.CellText(row, Schemas.Durable.LotQty.Name))
-                                || !ResponseColumns.IsInteger(TableHelper.CellText(row, Schemas.Durable.Capa.Name))))
+                if (!ResponseColumns.IsInteger(TableHelper.CellText(row, Schemas.Durable.LotQty.Name))
+                        || !ResponseColumns.IsInteger(TableHelper.CellText(row, Schemas.Durable.Capa.Name)))
                 {
                     continue;
                 }
