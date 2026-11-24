@@ -80,7 +80,7 @@ namespace Modern.Lab.Samples
             this.cboType.SelectedIndex = -1;
 
             this.gridTransports.RowKeyMember = Schemas.Transport.RowKey;
-            this.BindActionFilter(this.cboCandidates, CandidateActions(), Schemas.Transport.RowKey, this.OnCandidatesChanged);
+            this.BindActionFilter(this.cboActionFilter, CandidateActions(), Schemas.Transport.RowKey, this.OnActionFilterChanged);
             this.gridWafers.RowKeyMember = Schemas.DurableWafer.RowKey;
             this.gridChips.RowKeyMember = Schemas.DurableChip.RowKey;
             this.gridLamellas.RowKeyMember = Schemas.DurableLamella.RowKey;
@@ -140,8 +140,8 @@ namespace Modern.Lab.Samples
             this.queryDurableId = string.Empty;
             this.transportData = null;
             this.listReady = false;
-            this.ResetActionFilter(this.cboCandidates);
-            this.CountActionFilter(this.cboCandidates, null);
+            this.ResetActionFilter(this.cboActionFilter);
+            this.CountActionFilter(this.cboActionFilter, null);
             this.ShowTransports(string.Empty, string.Empty);
             this.ApplySelection(false);
         }
@@ -194,14 +194,14 @@ namespace Modern.Lab.Samples
             this.transportData = transports;
             this.listReady = true;
             TransportFields(transports).Apply(this.fieldInfo);
-            this.CountActionFilter(this.cboCandidates, transports);
+            this.CountActionFilter(this.cboActionFilter, transports);
             this.ShowTransports(typedId, keepId);
             this.ApplySelection(silent);
         }
 
         private void ShowTransports(string firstId, string secondId)
         {
-            DataTable shown = this.FilterActionRows(this.cboCandidates, this.transportData);
+            DataTable shown = this.FilterActionRows(this.cboActionFilter, this.transportData);
 
             this.listBinding = true;
 
@@ -224,7 +224,7 @@ namespace Modern.Lab.Samples
             }
         }
 
-        private void OnCandidatesChanged()
+        private void OnActionFilterChanged()
         {
             if (this.transportData == null)
             {

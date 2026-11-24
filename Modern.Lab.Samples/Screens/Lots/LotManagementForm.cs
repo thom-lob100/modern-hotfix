@@ -120,7 +120,7 @@ namespace Modern.Lab.Samples
 
             this.gridLots.RowKeyMember = Schemas.Lot.RowKey;
             this.gridLots.CellLinkClick += this.OnReqSerialNoLinkClick;
-            this.BindActionFilter(this.cboCandidates, CandidateActions(), Schemas.Lot.RowKey, this.OnCandidatesChanged);
+            this.BindActionFilter(this.cboActionFilter, CandidateActions(), Schemas.Lot.RowKey, this.OnActionFilterChanged);
             this.fieldInfo.FieldLinkClick += this.OnInfoLinkClick;
             this.gridWaferHistory.CellLinkClick += this.OnReqSerialNoLinkClick;
 
@@ -182,7 +182,7 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            this.ResetActionFilter(this.cboCandidates);
+            this.ResetActionFilter(this.cboActionFilter);
             this.cboType.SelectedIndex = -1;
             this.ClearCandidateText();
             this.chkCreateDate.Checked = true;
@@ -526,7 +526,7 @@ namespace Modern.Lab.Samples
             LotFields(canonical).Apply(this.fieldInfo);
             string selectId = LotManagementPresenter.SelectionAfterBind(canonical, keepLotId);
 
-            this.CountActionFilter(this.cboCandidates, this.lotData);
+            this.CountActionFilter(this.cboActionFilter, this.lotData);
             this.ShowLots(selectId, createdId, selectNewItems);
 
             this.lotCard.TitleRightText = this.lotData == null
@@ -538,7 +538,7 @@ namespace Modern.Lab.Samples
 
         private void ShowLots(string selectId, string createdId, bool selectNewItems)
         {
-            DataTable shown = this.FilterActionRows(this.cboCandidates, this.lotData);
+            DataTable shown = this.FilterActionRows(this.cboActionFilter, this.lotData);
 
             this.gridBinding = true;
 
@@ -557,7 +557,7 @@ namespace Modern.Lab.Samples
             }
         }
 
-        private void OnCandidatesChanged()
+        private void OnActionFilterChanged()
         {
             if (this.lotData == null)
             {

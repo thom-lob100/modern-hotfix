@@ -156,7 +156,7 @@ namespace Modern.Lab.Samples
 
             this.gridDurables.RowKeyMember = Schemas.Durable.RowKey;
             this.gridDurables.CellLinkClick += this.OnDurableIdLinkClick;
-            this.BindActionFilter(this.cboCandidates, CandidateActions(), Schemas.Durable.RowKey, this.OnCandidatesChanged);
+            this.BindActionFilter(this.cboActionFilter, CandidateActions(), Schemas.Durable.RowKey, this.OnActionFilterChanged);
 
             this.gridDurableWafers.RowKeyMember = Schemas.DurableWafer.RowKey;
             this.gridDurableChips.RowKeyMember = Schemas.DurableChip.RowKey;
@@ -619,7 +619,7 @@ namespace Modern.Lab.Samples
 
         private void OnResetClick(object sender, EventArgs e)
         {
-            this.ResetActionFilter(this.cboCandidates);
+            this.ResetActionFilter(this.cboActionFilter);
             this.resettingCriteria = true;
             this.typeSetup = true;
 
@@ -758,7 +758,7 @@ namespace Modern.Lab.Samples
             string selectId = DurableManagementPresenter.SelectionAfterBind(this.durableData, keepDurableId);
 
             this.listedDurables = bound;
-            this.CountActionFilter(this.cboCandidates, bound);
+            this.CountActionFilter(this.cboActionFilter, bound);
             this.ShowDurables(selectId, createdId, selectNewItems);
 
             this.durableCard.TitleRightText = this.durableData == null
@@ -770,7 +770,7 @@ namespace Modern.Lab.Samples
 
         private void ShowDurables(string selectId, string createdId, bool selectNewItems)
         {
-            DataTable shown = this.FilterActionRows(this.cboCandidates, this.listedDurables);
+            DataTable shown = this.FilterActionRows(this.cboActionFilter, this.listedDurables);
 
             this.gridBinding = true;
 
@@ -796,7 +796,7 @@ namespace Modern.Lab.Samples
             }
         }
 
-        private void OnCandidatesChanged()
+        private void OnActionFilterChanged()
         {
             if (this.listedDurables == null)
             {

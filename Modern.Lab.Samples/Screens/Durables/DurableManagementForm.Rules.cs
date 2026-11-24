@@ -35,7 +35,8 @@ namespace Modern.Lab.Samples
 
         // Exchange · Align · Edit 의 Source 공통 — 회사 조건(2026-09-28): Normal · Idle · Full 또는 Partial · InUse.
         // Full 또는 Partial 이 "비어 있지 않다"(WF_LOAD_STAT_CD ≠ Free)를 겸한다.
-        // Target 조건(Exchange: Free·Available, Edit: Free·Available 또는 Partial·InUse)은 후보 목록이 거른다 —
+        // Target 조건(Exchange · Edit 모두 Free·Available 또는 Partial·InUse. Exchange 는 Source 내용물이 전부 들어갈
+        // 빈 자리가 있어야 한다 — 비어 있지 않아도 된다, 2026-11-24)은 후보 목록이 거른다 —
         // DurableManagementPresenter.Targets 와 CarrierEditPresenter.BuildTargetCandidates.
         // 목록 필드가 아니라 메서드다 — 부를 때마다 새 규칙을 만들어 액션마다 자기 목록을 갖게 한다(2026-11-24).
         // 같은 규칙을 여러 액션 목록이 함께 쓰면, 조건이 더 많은 목록(Edit)에 통째로 들어간 목록(Exchange · Align)을

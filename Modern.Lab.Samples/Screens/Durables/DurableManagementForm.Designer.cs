@@ -77,8 +77,8 @@ namespace Modern.Lab.Samples
             this.bottomPanel = new System.Windows.Forms.Panel();
             this.actionCard = new Modern.Lab.WinForms.Controls.Layout.ModernCardPanel();
             this.lblTarget = new Modern.Lab.WinForms.Controls.Display.ModernLabel();
-            this.lblCandidates = new Modern.Lab.WinForms.Controls.Display.ModernLabel();
-            this.cboCandidates = new Modern.Lab.WinForms.Controls.Selection.ModernComboBox();
+            this.lblActionFilter = new Modern.Lab.WinForms.Controls.Display.ModernLabel();
+            this.cboActionFilter = new Modern.Lab.WinForms.Controls.Selection.ModernComboBox();
             this.ddbTransport = new Modern.Lab.WinForms.Controls.Input.ModernDropDownButton();
             this.ddbMoveWafer = new Modern.Lab.WinForms.Controls.Input.ModernDropDownButton();
             this.ddbRegister = new Modern.Lab.WinForms.Controls.Input.ModernDropDownButton();
@@ -675,8 +675,8 @@ namespace Modern.Lab.Samples
             this.actionCard.Controls.Add(this.ddbRegister);
             this.actionCard.Controls.Add(this.ddbHold);
             this.actionCard.Controls.Add(this.ddbScrap);
-            this.actionCard.Controls.Add(this.cboCandidates);
-            this.actionCard.Controls.Add(this.lblCandidates);
+            this.actionCard.Controls.Add(this.cboActionFilter);
+            this.actionCard.Controls.Add(this.lblActionFilter);
             this.actionCard.Controls.Add(this.lblTarget);
             this.actionCard.Dock = System.Windows.Forms.DockStyle.Fill;
             this.actionCard.Location = new System.Drawing.Point(0, 0);
@@ -685,27 +685,27 @@ namespace Modern.Lab.Samples
             this.actionCard.Size = new System.Drawing.Size(1776, 56);
             this.actionCard.TabIndex = 0;
             //
-            // lblCandidates
+            // lblActionFilter
             //
-            this.lblCandidates.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.lblCandidates.BackColor = System.Drawing.Color.Transparent;
-            this.lblCandidates.Kind = Modern.Lab.Controls.Wpf.Display.LabelKind.Label;
-            this.lblCandidates.Location = new System.Drawing.Point(868, 12);
-            this.lblCandidates.Name = "lblCandidates";
-            this.lblCandidates.Size = new System.Drawing.Size(84, 32);
-            this.lblCandidates.TabIndex = 6;
-            this.lblCandidates.Text = "Candidates";
-            this.lblCandidates.TextAlignment = System.Windows.Forms.HorizontalAlignment.Right;
+            this.lblActionFilter.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.lblActionFilter.BackColor = System.Drawing.Color.Transparent;
+            this.lblActionFilter.Kind = Modern.Lab.Controls.Wpf.Display.LabelKind.Label;
+            this.lblActionFilter.Location = new System.Drawing.Point(868, 12);
+            this.lblActionFilter.Name = "lblActionFilter";
+            this.lblActionFilter.Size = new System.Drawing.Size(84, 32);
+            this.lblActionFilter.TabIndex = 6;
+            this.lblActionFilter.Text = "Action";
+            this.lblActionFilter.TextAlignment = System.Windows.Forms.HorizontalAlignment.Right;
             //
-            // cboCandidates
+            // cboActionFilter
             //
-            this.cboCandidates.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
-            this.cboCandidates.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.cboCandidates.Location = new System.Drawing.Point(958, 12);
-            this.cboCandidates.Name = "cboCandidates";
-            this.cboCandidates.Size = new System.Drawing.Size(190, 32);
-            this.cboCandidates.TabIndex = 7;
-            this.cboCandidates.Child = null;
+            this.cboActionFilter.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.cboActionFilter.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.cboActionFilter.Location = new System.Drawing.Point(958, 12);
+            this.cboActionFilter.Name = "cboActionFilter";
+            this.cboActionFilter.Size = new System.Drawing.Size(190, 32);
+            this.cboActionFilter.TabIndex = 7;
+            this.cboActionFilter.Child = null;
             //
             // lblTarget
             //
@@ -877,8 +877,8 @@ namespace Modern.Lab.Samples
         private System.Windows.Forms.Panel bottomPanel;
         private Modern.Lab.WinForms.Controls.Layout.ModernCardPanel actionCard;
         private Modern.Lab.WinForms.Controls.Display.ModernLabel lblTarget;
-        private Modern.Lab.WinForms.Controls.Display.ModernLabel lblCandidates;
-        private Modern.Lab.WinForms.Controls.Selection.ModernComboBox cboCandidates;
+        private Modern.Lab.WinForms.Controls.Display.ModernLabel lblActionFilter;
+        private Modern.Lab.WinForms.Controls.Selection.ModernComboBox cboActionFilter;
         private Modern.Lab.WinForms.Controls.Input.ModernDropDownButton ddbTransport;
         private Modern.Lab.WinForms.Controls.Input.ModernDropDownButton ddbMoveWafer;
         private Modern.Lab.WinForms.Controls.Input.ModernDropDownButton ddbRegister;
