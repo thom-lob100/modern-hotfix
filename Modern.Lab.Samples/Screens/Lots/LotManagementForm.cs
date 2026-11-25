@@ -171,6 +171,7 @@ namespace Modern.Lab.Samples
                 return;
             }
 
+            this.ClearGridSorts();
             this.ExecuteSearch();
         }
 
@@ -182,6 +183,7 @@ namespace Modern.Lab.Samples
                 return;
             }
 
+            this.ClearGridSorts();
             this.ResetActionFilter(this.cboActionFilter);
             this.cboType.SelectedIndex = -1;
             this.ClearCandidateText();

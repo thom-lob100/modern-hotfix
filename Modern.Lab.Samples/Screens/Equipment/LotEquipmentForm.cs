@@ -357,6 +357,7 @@ namespace Modern.Lab.Samples
 
         private void OnRefreshClick(object sender, EventArgs e)
         {
+            this.ClearGridSorts();
             this.secondsLeft = this.intervalSeconds;
             this.UpdateCountdown();
             this.ExecuteSearch();

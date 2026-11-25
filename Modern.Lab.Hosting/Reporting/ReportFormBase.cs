@@ -219,8 +219,19 @@ namespace Modern.Lab.Hosting.Reporting
 
         internal void OnConditionEnter()
         {
+            // 조건 칸(서랍 포함)의 Enter 는 조회 버튼과 같은 사용자 조회다 — 머리글 정렬을 푼다(2026-11-25).
+            this.ClearSortsForSearch();
             this.ExecuteSearch();
             this.HideDrawer();
+        }
+
+        // 사용자가 시작한 조회가 실제로 나갈 때만 머리글 정렬을 푼다 — 필수 조건이 비어 조회가 막히면 정렬을 건드리지 않는다.
+        private void ClearSortsForSearch()
+        {
+            if (this.definition != null && this.definition.RequiredComplete())
+            {
+                this.ClearGridSorts();
+            }
         }
 
         private int Px(int logical)
@@ -1073,6 +1084,9 @@ namespace Modern.Lab.Hosting.Reporting
 
         private void OnRefreshClick(object sender, EventArgs e)
         {
+            // 사용자가 누른 조회 — 머리글 정렬을 푼다(2026-11-25).
+            this.ClearSortsForSearch();
+
             // 후보를 못 받았으면(바탕 조건 기록이 비어 있다) 여기서 다시 받는다 — 받았으면 아무 일도 없다.
             this.SyncCandidates();
             this.ExecuteSearch();
@@ -1080,6 +1094,9 @@ namespace Modern.Lab.Hosting.Reporting
 
         private void OnResetClick(object sender, EventArgs e)
         {
+            // 사용자가 누른 Reset — 조건과 함께 머리글 정렬도 푼다(2026-11-25).
+            this.ClearGridSorts();
+
             foreach (ReportCondition condition in this.definition.Conditions)
             {
                 condition.ApplyDefault();

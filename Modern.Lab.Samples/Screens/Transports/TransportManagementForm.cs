@@ -125,6 +125,7 @@ namespace Modern.Lab.Samples
                 return;
             }
 
+            this.ClearGridSorts();
             this.queryType = this.SelectedType();
             this.queryDurableId = this.txtDurableId.Text.Trim();
             this.ExecuteSearch(false);
@@ -132,6 +133,7 @@ namespace Modern.Lab.Samples
 
         private void OnResetClick(object sender, EventArgs e)
         {
+            this.ClearGridSorts();
             this.InvalidateChannel(channelList);
             this.ResetBusy();
             this.txtDurableId.Text = string.Empty;

@@ -363,6 +363,11 @@ namespace Modern.Lab.Samples
 
         private void OnRefreshClick(object sender, EventArgs e)
         {
+            if (this.SelectedEqpGrpId().Length > 0)
+            {
+                this.ClearGridSorts();
+            }
+
             this.secondsLeft = this.intervalSeconds;
             this.UpdateCountdown();
             this.ExecuteSearch();

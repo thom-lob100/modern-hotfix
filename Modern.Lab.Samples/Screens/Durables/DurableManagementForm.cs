@@ -619,6 +619,7 @@ namespace Modern.Lab.Samples
 
         private void OnResetClick(object sender, EventArgs e)
         {
+            this.ClearGridSorts();
             this.ResetActionFilter(this.cboActionFilter);
             this.resettingCriteria = true;
             this.typeSetup = true;
@@ -642,6 +643,7 @@ namespace Modern.Lab.Samples
 
         private void OnRefreshClick(object sender, EventArgs e)
         {
+            this.ClearGridSorts();
             this.ExecuteSearch();
         }
 

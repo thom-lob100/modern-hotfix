@@ -203,11 +203,13 @@ namespace Modern.Lab.Samples
 
         private void OnRefreshClick(object sender, EventArgs e)
         {
+            this.ClearGridSorts();
             this.ExecuteSearch();
         }
 
         private void OnResetClick(object sender, EventArgs e)
         {
+            this.ClearGridSorts();
             this.txtLotId.Text = string.Empty;
             this.txtReqSerialNo.Text = string.Empty;
             this.SetDefaultCriteria();

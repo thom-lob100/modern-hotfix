@@ -387,12 +387,12 @@ namespace Modern.Lab.Hosting.MasterData
 
             if (this.view.RefreshButton != null)
             {
-                Rewire(this.view.RefreshButton, this.OnRefreshClick);
+                Rewire(this.view.RefreshButton, this.OnRefreshButtonClick);
             }
 
             if (this.view.ResetButton != null)
             {
-                Rewire(this.view.ResetButton, this.OnResetClick);
+                Rewire(this.view.ResetButton, this.OnResetButtonClick);
             }
 
             Rewire(this.view.NewButton, this.OnNewClick);
@@ -803,7 +803,22 @@ namespace Modern.Lab.Hosting.MasterData
         // 조회 카드 입력란의 Enter는 조회 버튼과 같다 — 조회 버튼을 재정의한 화면의 조건(상위 선택 확인 등)을 그대로 따른다.
         private void OnSearchEnterPressed(object sender, EventArgs e)
         {
+            this.OnRefreshButtonClick(sender, e);
+        }
+
+        // 조회 버튼 · Reset 버튼(과 조회 입력란 Enter)을 사용자가 누른 자리 — 머리글 정렬을 풀고 화면의 처리로 넘긴다.
+        // 재정의한 OnRefreshClick 이 base 를 부르지 않는 화면도 여기서 풀린다. 저장 · 삭제 뒤의 재조회는 이 길을 타지 않아
+        // 정렬이 남는다(2026-11-25).
+        private void OnRefreshButtonClick(object sender, EventArgs e)
+        {
+            this.ClearGridSorts();
             this.OnRefreshClick(sender, e);
+        }
+
+        private void OnResetButtonClick(object sender, EventArgs e)
+        {
+            this.ClearGridSorts();
+            this.OnResetClick(sender, e);
         }
 
         protected void OnNewClick(object sender, EventArgs e)
