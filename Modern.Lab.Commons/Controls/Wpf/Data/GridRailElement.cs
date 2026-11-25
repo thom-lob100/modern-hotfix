@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using System.Data;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 
 namespace Modern.Lab.Controls.Wpf.Data
@@ -13,7 +14,8 @@ namespace Modern.Lab.Controls.Wpf.Data
     /// 줄 i 는 바깥 줄(0)부터 i 까지의 키가 모두 같고 비어 있지 않을 때만 이웃 행과 이어진다. 묶음의 첫 행에 점이 서고,
     /// 가로선은 새로 시작한 줄의 바로 바깥 줄에서 행 점까지 긋는다. 점은 판정 칸에 값이 있으면 채우고 없으면 비운다.
     /// 읽기 전용 그리드 전용이다 — <c>DataRowView</c> 행에만 그리고(객체 목록의 행은 빈 칸), 다시 그리는 때는 다시 묶기 · 칸 필터 · 정렬이다
-    /// (행 값이 제자리에서 바뀌는 것은 듣지 않는다).
+    /// (행 값이 제자리에서 바뀌는 것은 듣지 않는다). 선과 점은 평소 옅은 회색이고, 행이 제 글자색을 가졌으면(고른 행 · 강조된 행의
+    /// 선택 글자색, 행 글자색 지정) 그 색을 따른다 — 선택색 위에서 회색 선은 묻힌다.
     /// </summary>
     internal sealed class GridRailElement : FrameworkElement
     {
@@ -32,6 +34,13 @@ namespace Modern.Lab.Controls.Wpf.Data
         internal static readonly DependencyProperty DotMembersProperty = DependencyProperty.Register(
                 "DotMembers", typeof(string), typeof(GridRailElement),
                 new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsRender));
+
+        // 행(셀)의 글자색을 물려받는다 — 그리드가 고른 행 · 강조된 행의 글자색을 선택 글자색으로 바꾸면 이 값이 바뀌고 다시 그린다.
+        internal static readonly DependencyProperty ForegroundProperty = TextElement.ForegroundProperty.AddOwner(
+                typeof(GridRailElement),
+                new FrameworkPropertyMetadata(
+                        SystemColors.ControlTextBrush,
+                        FrameworkPropertyMetadataOptions.Inherits | FrameworkPropertyMetadataOptions.AffectsRender));
 
         private DataGrid owner;
         private ItemCollection watched;
@@ -100,12 +109,21 @@ namespace Modern.Lab.Controls.Wpf.Data
                 }
             }
 
-            Brush lineBrush = this.BrushOf("Brush.TextPlaceholder", Brushes.Gray);
-            Brush dotBrush = this.BrushOf("Brush.TextSecondary", Brushes.DimGray);
+            Brush rowBrush = this.RowTextBrush();
+            Brush lineBrush = rowBrush ?? this.BrushOf("Brush.TextPlaceholder", Brushes.Gray);
+            Brush dotBrush = rowBrush ?? this.BrushOf("Brush.TextSecondary", Brushes.DimGray);
             Pen linePen = new Pen(lineBrush, LineThickness);
-            linePen.Freeze();
             Pen dotPen = new Pen(dotBrush, LineThickness);
-            dotPen.Freeze();
+
+            if (lineBrush.IsFrozen)
+            {
+                linePen.Freeze();
+            }
+
+            if (dotBrush.IsFrozen)
+            {
+                dotPen.Freeze();
+            }
 
             double middle = Math.Round(this.ActualHeight / 2d) + 0.5d;
             double top = -RowSeam;
@@ -287,6 +305,20 @@ namespace Modern.Lab.Controls.Wpf.Data
             }
 
             return null;
+        }
+
+        // 행이 제 글자색을 가졌으면 그 색 — 물려받은 글자색이 그리드 기본 글자색과 다를 때다. 기본 그대로면 null(옅은 회색으로 그린다).
+        private Brush RowTextBrush()
+        {
+            SolidColorBrush inherited = this.GetValue(ForegroundProperty) as SolidColorBrush;
+            SolidColorBrush primary = this.TryFindResource("Brush.TextPrimary") as SolidColorBrush;
+
+            if (inherited == null || primary == null || inherited.Color == primary.Color)
+            {
+                return null;
+            }
+
+            return inherited;
         }
 
         private Brush BrushOf(string key, Brush fallback)

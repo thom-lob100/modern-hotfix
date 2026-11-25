@@ -1766,6 +1766,7 @@ namespace Modern.Lab.WinForms.Controls.Data
         /// 넣어 둔 조회 결과 전체) → ② <see cref="DataSource"/>가 DataTable이면
         /// 그대로 → ③ DataView는 표로 변환 → ④ DataRow/DataRowView 목록(페이지
         /// 조각 등)은 원본 스키마로 복제해 담는다. 해석 불가면 null.
+        /// DataView는 화면에 보이는 그대로다 — 지금 필터와 지금 순서(머리글 정렬 포함)로 나간다(2026-11-25).
         /// </summary>
         /// <returns>저장할 데이터 (없으면 null).</returns>
         public System.Data.DataTable ResolveExportData()

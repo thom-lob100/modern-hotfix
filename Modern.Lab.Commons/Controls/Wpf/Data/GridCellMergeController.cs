@@ -32,8 +32,8 @@ namespace Modern.Lab.Controls.Wpf.Data
     ///
     /// 병합 키(2026-11-22): 그리드에 병합 키 칸(<c>MergeKeyMemberPath</c>)이 있으면 ① 구간이 그 칸의 값이 같은 이웃 행 안에서만
     /// 이어지고(키가 빈 행 · 표시값이 빈 칸은 잇지 않는다), ② 글자 · 배지 칸만 합치며 배지 칸의 스팬은 그 칸의 셀 템플릿으로 그려
-    /// 알약이 그대로 보이고(도는 테두리가 끊기지 않게 스팬을 다시 쓴다), ③ 현재 칸이 병합 구간 안에 있으면 그 구간의 행 전부를
-    /// 선택된 행처럼 칠한다(선택은 그 행 하나 그대로다), ④ 줄 사이 선을 키가 바뀌는 자리에만 그린다 — 그리드가 줄마다 그리던 옅은 선을
+    /// 알약이 그대로 보이고(도는 테두리가 끊기지 않게 스팬을 다시 쓴다), ③ 고른 행과 키가 같은 이웃 행 전부를
+    /// 선택된 행처럼 칠한다(2026-11-25 — 어느 칸을 눌렀든 같다. 선택은 그 행 하나 그대로다), ④ 줄 사이 선을 키가 바뀌는 자리에만 그린다 — 그리드가 줄마다 그리던 옅은 선을
     /// 끄고(병합 칸이 있을 때) 이 오버레이가 키 경계에만 머리글 · 테두리와 같은 진한 선을 긋는다. 병합 키가 없으면 넷 다 꺼져 있다.
     ///
     /// 묶음 경계 세로선(2026-11-23): 그리드의 <c>ShowHeaderGroupLines</c> 가 켜져 있으면 머리글 묶음(<c>HeaderGroup</c>)이 바뀌는 칸 경계마다
@@ -357,7 +357,7 @@ namespace Modern.Lab.Controls.Wpf.Data
             return path ?? string.Empty;
         }
 
-        // 화면에 걸친 병합 구간의 스팬을 next 에 모으고, 현재 칸이 든 구간을 강조 구간으로 잡는다(this.highlightStart · End).
+        // 화면에 걸친 병합 구간의 스팬을 next 에 모으고, 고른 행의 키 구간을 강조 구간으로 잡는다(this.highlightStart · End).
         private void CollectSpans(Dictionary<string, Border> previous, List<UIElement> next)
         {
             if (!this.HasMergeColumns || this.grid.Items.Count == 0)
@@ -426,20 +426,17 @@ namespace Modern.Lab.Controls.Wpf.Data
             // 마우스가 올라간 행 — 그 행의 띠를 스팬 셀에 그린다.
             int hoveredIndex = this.hoveredItem == null ? -1 : this.grid.Items.IndexOf(this.hoveredItem);
 
-            // 병합 키 — 있으면 구간이 키가 같은 행 안에서만 이어지고, 현재 칸이 든 구간이 강조 구간이 된다
-            // (현재 칸이 고른 행에 있을 때만 — 선택은 그 행 하나 그대로다).
+            // 병합 키 — 있으면 구간이 키가 같은 행 안에서만 이어지고, 고른 행과 키가 같은 이웃 행 전부가 강조 구간이 된다
+            // (2026-11-25 — 어느 칸을 눌렀든 같다. 전에는 현재 칸이 든 병합 구간만이었다). 선택은 그 행 하나 그대로이고,
+            // 키가 빈 행은 그 행 하나다. 여러 행을 고르면(Ctrl · Shift) 고른 행만 칠한다.
             string keyPath = this.MergeKeyPath();
+            int selectedIndex = keyPath.Length > 0 && this.grid.SelectedItems.Count == 1 ? this.grid.SelectedIndex : -1;
 
-            if (keyPath.Length > 0 && currentColumnIndex >= 0 && currentItemIndex >= 0
-                    && currentColumnIndex < definitions.Count
-                    && currentColumnIndex != this.editingColumnIndex
-                    && this.mergeColumnIndexes.Contains(currentColumnIndex)
-                    && IsMergeableKind(definitions[currentColumnIndex].Kind)
-                    && object.ReferenceEquals(this.grid.SelectedItem, currentCell.Item))
+            if (selectedIndex >= 0 && selectedIndex < itemCount)
             {
                 int from;
                 int to;
-                this.FindRun(definitions[currentColumnIndex].DataPropertyName, keyPath, currentItemIndex, itemCount, out from, out to);
+                this.FindRun(keyPath, keyPath, selectedIndex, itemCount, out from, out to);
 
                 if (to > from)
                 {
@@ -955,7 +952,8 @@ namespace Modern.Lab.Controls.Wpf.Data
                 TextBlock text = new TextBlock();
                 text.Text = GridFindController.CellDisplayText(value, definition.Format, culture);
                 text.FontSize = (double)this.resourceSource.FindResource("Font.Size.Body");
-                text.Foreground = (Brush)this.resourceSource.FindResource("Brush.TextPrimary");
+                // 구간 전체가 선택색으로 칠해지면 글자도 선택 글자색이다 — 선택색이 진한 테마에서 기본 글자색은 그 위에서 읽히지 않는다.
+                text.Foreground = (Brush)this.resourceSource.FindResource(fullySelected ? "Brush.SelectedText" : "Brush.TextPrimary");
                 text.TextTrimming = TextTrimming.CharacterEllipsis;
                 text.VerticalAlignment = VerticalAlignment.Center;
                 text.Margin = (Thickness)this.resourceSource.FindResource("Pad.Field");

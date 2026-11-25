@@ -401,9 +401,14 @@ namespace Modern.Lab.Controls.Wpf.Data
         // 같은 값 세로 셀 병합 담당 — MergeCells 컬럼의 이어짐 셀 표시.
         private readonly GridCellMergeController mergeController;
 
+        // 머리글 정렬 담당 — 오름·내림·해제 순환, 값이 같은 줄의 순서 유지, 재조회 뒤 정렬 유지.
+        private readonly GridSortController sortController;
+
         public ModernDataGridControl()
         {
             this.InitializeComponent();
+            this.sortController = new GridSortController(
+                this.InnerDataGrid, delegate { return this.ItemsSource; });
             this.filterController = new GridFilterController(
                 this.InnerDataGrid, this, delegate { return this.ItemsSource; });
             this.filterController.FiltersChanged += this.OnFilterControllerChanged;
@@ -474,9 +479,9 @@ namespace Modern.Lab.Controls.Wpf.Data
             // 입력 가능 콤보(ComboEditable): 셀에 포커스만 둔 채 글자를 치면 그 칸의 입력이 시작된다.
             this.InnerDataGrid.PreviewTextInput += this.OnGridPreviewTextInput;
 
-            // 정렬 상태가 바뀌면 자동 맞춤 폭을 다시 계산한다 — 정렬 글리프(▲/▼)
-            // 폭은 정렬이 걸린 컬럼에만 예약하므로, 그 컬럼 폭이 정렬을 켜고 끌 때
-            // 글리프 폭만큼 움직여야 캡션이 잘리지 않는다.
+            // 머리글 클릭 정렬은 정렬 컨트롤러가 쥔다(GridSortController). 정렬 상태가 바뀌면
+            // 자동 맞춤 폭도 다시 계산한다 — 정렬 글리프(▲/▼) 폭은 정렬이 걸린 컬럼에만
+            // 예약하므로, 그 컬럼 폭이 정렬을 켜고 끌 때 글리프 폭만큼 움직여야 캡션이 잘리지 않는다.
             this.InnerDataGrid.Sorting += this.OnGridSorting;
 
             // 셀 편집 (ReadOnly=false일 때만 실제로 동작):
@@ -512,6 +517,7 @@ namespace Modern.Lab.Controls.Wpf.Data
             this.groupHeaderController.Detach();
             this.footerController.Detach();
             this.mergeController.Detach();
+            this.sortController.Detach();
         }
 
         // ===== 현재 셀 표식 =====
@@ -865,13 +871,15 @@ namespace Modern.Lab.Controls.Wpf.Data
                     "RemoveRow는 DataTable/DataView, IBindingList 또는 고정 크기가 아닌 IList 소스에서만 지원한다.");
         }
 
-        // 헤더 클릭 정렬 — DataGrid가 정렬을 적용하고 SortDirection을 세운 **뒤에**
-        // 폭을 다시 계산해야 하므로 한 틱 미뤄서 실행한다. 큐에 넣은 작업은 현재
-        // 호출 스택(정렬 적용)이 끝난 뒤에 실행되므로 순서는 보장된다.
-        // 우선순위는 Loaded — 렌더보다 먼저 처리되어 "잘린 프레임"이 한 번
-        // 그려지는 일을 피한다 (Background는 렌더 뒤라 깜빡일 수 있다).
+        // 헤더 클릭 정렬 — 정렬 컨트롤러가 오름 → 내림 → 해제로 돌리고 화살표를 세운다(다루지 않는
+        // 소스는 WPF 기본 정렬). 정렬을 적용하고 SortDirection을 세운 **뒤에** 폭을 다시 계산해야
+        // 하므로 한 틱 미뤄서 실행한다. 큐에 넣은 작업은 현재 호출 스택(정렬 적용)이 끝난 뒤에
+        // 실행되므로 순서는 보장된다. 우선순위는 Loaded — 렌더보다 먼저 처리되어 "잘린 프레임"이
+        // 한 번 그려지는 일을 피한다 (Background는 렌더 뒤라 깜빡일 수 있다).
         private void OnGridSorting(object sender, DataGridSortingEventArgs e)
         {
+            this.sortController.HandleSorting(e);
+
             this.Dispatcher.BeginInvoke(
                 new Action(this.AutoFitColumnWidths),
                 System.Windows.Threading.DispatcherPriority.Loaded);
@@ -1849,6 +1857,7 @@ namespace Modern.Lab.Controls.Wpf.Data
                 // 칸을 비우면 병합 스팬 · 키 경계 선도 걷고 줄 사이 선을 그리드 기본으로 돌린다.
                 this.mergeController.OnColumnsRebuilt();
                 this.UpdateRowLines();
+                this.sortController.OnColumnsRebuilt();
                 return;
             }
 
@@ -1950,6 +1959,10 @@ namespace Modern.Lab.Controls.Wpf.Data
             // 셀 병합 — MergeCells 컬럼 인덱스를 다시 수집한다. 병합 키가 있으면 줄 사이 선도 병합 칸 유무에 맞춘다.
             this.mergeController.OnColumnsRebuilt();
             this.UpdateRowLines();
+
+            // 머리글 정렬 — 새 칸에 화살표를 다시 세우고, 없어진 칸의 정렬은 버린다
+            // (자동 맞춤이 화살표 폭을 보므로 그 앞에서 한다).
+            this.sortController.OnColumnsRebuilt();
 
             // 데이터가 이미 할당돼 있으면(할당 순서 내성) 즉시 자동 맞춤을 적용한다.
             this.AutoFitColumnWidths();
@@ -2252,6 +2265,11 @@ namespace Modern.Lab.Controls.Wpf.Data
             }
 
             control.ObserveBindingList(e.NewValue as System.ComponentModel.IBindingList);
+
+            // 머리글 정렬 — 앞 소스에 써 넣은 정렬은 걷고, 기억한 정렬을 새 소스에 다시 입힌다(재조회 내성).
+            // 래퍼가 선택을 복원하기 전이라 새 뷰는 정렬된 순서로 꽂힌다.
+            control.sortController.OnItemsSourceChanged();
+
             if (!control.RefreshBadgeColumnWidths())
             {
                 control.AutoFitColumnWidths();
