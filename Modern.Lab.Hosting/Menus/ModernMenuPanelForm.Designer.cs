@@ -29,38 +29,27 @@ namespace Modern.Lab.Hosting.Menus
         /// </summary>
         private void InitializeComponent()
         {
-            this.treeMenu = new Modern.Lab.WinForms.Controls.Selection.ModernTreeView();
-            this.lblTitle = new Modern.Lab.WinForms.Controls.Display.ModernLabel();
+            this.radialMenu = new Modern.Lab.WinForms.Controls.Selection.ModernRadialMenu();
             this.SuspendLayout();
             //
-            // treeMenu
+            // radialMenu
             //
-            this.treeMenu.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.treeMenu.EmptyText = "No menus";
-            this.treeMenu.Name = "treeMenu";
-            this.treeMenu.TabIndex = 0;
-            //
-            // lblTitle
-            //
-            this.lblTitle.Dock = System.Windows.Forms.DockStyle.Top;
-            this.lblTitle.Height = 36;
-            this.lblTitle.Kind = Modern.Lab.Controls.Wpf.Display.LabelKind.Title;
-            this.lblTitle.Name = "lblTitle";
-            this.lblTitle.Text = "Menu";
+            this.radialMenu.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.radialMenu.EmptyText = "No menus";
+            this.radialMenu.Name = "radialMenu";
+            this.radialMenu.TabIndex = 0;
             //
             // ModernMenuPanelForm
             //
             this.AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(300, 640);
-            this.Controls.Add(this.treeMenu);
-            this.Controls.Add(this.lblTitle);
+            this.ClientSize = new System.Drawing.Size(640, 640);
+            this.Controls.Add(this.radialMenu);
             this.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
             this.MaximizeBox = false;
             this.MinimizeBox = false;
             this.Name = "ModernMenuPanelForm";
-            this.Padding = new System.Windows.Forms.Padding(12, 8, 13, 12);
             this.ShowIcon = false;
             this.ShowInTaskbar = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
@@ -70,7 +59,6 @@ namespace Modern.Lab.Hosting.Menus
 
         #endregion
 
-        private Modern.Lab.WinForms.Controls.Selection.ModernTreeView treeMenu;
-        private Modern.Lab.WinForms.Controls.Display.ModernLabel lblTitle;
+        private Modern.Lab.WinForms.Controls.Selection.ModernRadialMenu radialMenu;
     }
 }

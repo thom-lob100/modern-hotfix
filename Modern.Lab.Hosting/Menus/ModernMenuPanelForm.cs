@@ -8,19 +8,23 @@ using System.Windows.Forms;
 
 using Modern.Lab.Hosting.ResponseContracts;
 using Modern.Lab.Hosting.Schema;
-using Modern.Lab.Theming;
+using Modern.Lab.Hosting.Theming;
+using Modern.Lab.WinForms.Controls.Hosting;
 
 namespace Modern.Lab.Hosting.Menus
 {
     /// <summary>
-    /// 메뉴 패널 — 서버가 준 메뉴 목록(<see cref="MenuEntity"/>)을 트리로 보이고, 노드를 더블클릭하거나 Enter 를 누르면 그 화면을 연다(2026-11-26).
-    /// 모든 모던 폼에서 <see cref="ModernFormBase.MenuPanelShortcut"/>(기본 Ctrl+Shift+M)로 열고 닫으며, 회사 셸 메뉴에서는 <see cref="Toggle"/> 을 부른다.
+    /// 메뉴 패널 — 서버가 준 메뉴 목록(<see cref="MenuEntity"/>)을 원형 메뉴(<c>ModernRadialMenu</c>)로 보이고, 화면 조각을 누르거나
+    /// Enter 를 누르면 그 화면을 연다(2026-11-26). 모든 모던 폼에서 <see cref="ModernFormBase.MenuPanelShortcut"/>(기본 Ctrl+Shift+M)와
+    /// <see cref="ModernFormBase.MenuPanelMouseButton"/>(기본 휠 버튼)으로 열고 닫으며, 회사 셸 메뉴에서는 <see cref="Toggle"/> 을 부른다.
     ///
-    /// 패널은 지금 활성 창(셸)의 보이는 왼쪽 가장자리에 그 창 높이로 붙는 테두리 없는 창이다. Esc · 바깥 클릭 · 화면을 연 뒤에 닫히고,
-    /// 패널 위에 모달 창(오류 창 · 테마 창)이 떠 있는 동안은 닫히지 않는다.
+    /// 패널은 지금 활성 창(셸)의 보이는 사각형을 그대로 덮는 테두리 없는 불투명 창이다 — 열 때 그 자리를 찍은 그림을 옅게 비치는 바탕으로 쓰고
+    /// (찍지 못하면 테마 바탕색), 원의 가운데는 마우스 자리다. 셸을 모르면 마우스 둘레의 원 크기 사각형만 덮는다.
+    /// 바탕 그림은 패널이 갖고 닫힐 때 버린다. 고리 밖 바탕 클릭 · Esc · 휠 버튼 다시 클릭 · 화면을 연 뒤에 닫히고,
+    /// 패널이 주인인 모달 창(오류 창 · 테마 창)이 떠 있는 동안은 닫히지 않는다.
     /// 메뉴 목록은 처음 열 때 한 번 조회하고 프로세스가 끝날 때까지 다시 쓴다 — 응답 칸이 빠졌으면 조회 실패 창을 띄우고 다시 쓰지 않는다.
     /// 같은 부모 아래 순서는 정렬 칸(<c>SORT_NO</c>)이고, 숫자 값이 먼저 숫자 순서로, 그다음 숫자가 아닌 값이 글자 순서로 오며 같으면 응답 순서다.
-    /// 폼 이름이 빈 줄은 폴더 글리프, 있으면 화면 글리프가 붙는다.
+    /// 폼 이름이 있는 줄이 열 수 있는 항목이고, 없는 줄은 폴더(폴더 글리프)다. 메뉴마다 다른 아이콘은 <see cref="SetMenuIcon"/> 로 잇는다.
     ///
     /// 화면을 띄우는 방식은 <see cref="ProgramOpener"/> 가 정한다 — 비어 있으면 같은 형식의 열린 최상위 창을 앞으로 올리고, 없으면
     /// 새로 만들어 최상위 창으로 띄운다. 셸 안에 화면을 넣는 회사 셸은 <c>ModernFormBase.Host.cs</c> 의 <c>AdaptToHost()</c> 에서 처리기를 한 번 넣는다.
@@ -29,24 +33,32 @@ namespace Modern.Lab.Hosting.Menus
     {
         private const string LoadChannel = "menu";
         private const string IconColumn = "MenuPanelIcon";
+        private const string OpenableColumn = "MenuPanelOpenable";
+        private const int LooseSizeDip = 620;
         private const string FolderIcon = "F12B";
         private const string ScreenIcon = "E7C3";
+        private const string ThemeIcon = "E790";
+        private const string ThemeButtonTip = "Theme";
         private const string OpenFailedCaption = "Menu";
         private const string OpenFailedWhy = "The screen could not be opened.";
         private const string OpenFailedNext = "Copy the details and send them to the developer.";
         private const string MissingColumnsNext =
                 "Close the menu and open it again. If it keeps happening, copy the details and send them to support.";
 
+        private static readonly Dictionary<string, string> menuIcons = new Dictionary<string, string>(StringComparer.Ordinal);
+
         private static ModernMenuPanelForm openPanel;
         private static DataTable cachedMenus;
 
         private bool messageShowing;
+        private Bitmap backdrop;
 
         public ModernMenuPanelForm()
         {
             this.InitializeComponent();
             this.InitializeModernForm(false);
-            this.ConfigureTree();
+            this.ConfigureMenu();
+            this.Disposed += OnPanelDisposed;
         }
 
         /// <summary>
@@ -55,7 +67,42 @@ namespace Modern.Lab.Hosting.Menus
         /// </summary>
         public static Action<ModernMenuProgram> ProgramOpener { get; set; }
 
-        /// <summary>패널이 열려 있으면 닫고, 아니면 <paramref name="owner"/> 의 최상위 창 왼쪽에 연다.</summary>
+        /// <summary>
+        /// 원형 메뉴의 가운데 원 옆에 테마 버튼(팔레트 아이콘)을 둘지 — 기본 true. 누르면 테마 창(<c>ModernThemeDialogForm</c>)이 패널 위에 열리고
+        /// 메뉴는 열린 채이며, 테마 창을 닫으면 검색 칸으로 키보드 포커스가 돌아온다. 패널을 만들 때 읽으므로 메뉴를 열기 전에 정한다.
+        /// </summary>
+        public static bool ThemeButtonVisible { get; set; } = true;
+
+        /// <summary>
+        /// 메뉴 ID(<c>MENU_ID</c>)에 원형 메뉴의 아이콘을 잇는다 — 값은 Segoe MDL2 Assets 16진 코드(<c>"E8F1"</c>)이고 폴더 조각 · 목록 줄에 보인다
+        /// (자식 없는 화면 조각에는 아이콘을 그리지 않는다). 메뉴 목록은 처음 열 때 한 번 만들어 프로세스가 끝날 때까지 다시 쓰므로 셸 시작에서
+        /// 첫 메뉴를 열기 전에 부른다 — 그 뒤의 등록은 반영되지 않는다. 원형 메뉴가 그릴 수 있는 16진 코드(1 ~ FFFF)가 아니거나 빈 값이면 등록을
+        /// 지우고, 등록이 없는 메뉴는 폴더 글리프다.
+        /// </summary>
+        public static void SetMenuIcon(string menuId, string glyphCode)
+        {
+            string key = menuId == null ? string.Empty : menuId.Trim();
+
+            if (key.Length == 0)
+            {
+                return;
+            }
+
+            string code = glyphCode == null ? string.Empty : glyphCode.Trim();
+            int parsed;
+
+            if (code.Length < 4 || code.Length > 5
+                    || !int.TryParse(code, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out parsed)
+                    || parsed <= 0 || parsed > 0xFFFF)
+            {
+                menuIcons.Remove(key);
+                return;
+            }
+
+            menuIcons[key] = code.ToUpperInvariant();
+        }
+
+        /// <summary>패널이 열려 있으면 닫고, 아니면 <paramref name="owner"/> 의 최상위 창 위에 마우스 자리를 가운데로 연다.</summary>
         public static void Toggle(IWin32Window owner)
         {
             if (openPanel != null && !openPanel.IsDisposed)
@@ -67,7 +114,7 @@ namespace Modern.Lab.Hosting.Menus
             ShowFor(owner);
         }
 
-        /// <summary>패널을 연다 — 이미 열려 있으면 앞으로 올린다. <paramref name="owner"/> 가 없으면 이 프로세스의 활성 창 옆에 연다.</summary>
+        /// <summary>패널을 연다 — 이미 열려 있으면 앞으로 올린다. <paramref name="owner"/> 가 없으면 이 프로세스의 활성 창 위에 연다.</summary>
         public static void ShowFor(IWin32Window owner)
         {
             if (openPanel != null && !openPanel.IsDisposed)
@@ -77,18 +124,36 @@ namespace Modern.Lab.Hosting.Menus
             }
 
             WindowHandle frame = RootWindowOf(owner);
+            Point cursor = Cursor.Position;
             ModernMenuPanelForm panel = new ModernMenuPanelForm();
-            openPanel = panel;
-            panel.FormClosed += OnPanelClosed;
-            panel.PlaceBeside(frame);
 
-            if (frame != null)
+            // 등록은 창이 뜬 뒤에 한다 — 띄우다 실패하면 보이지 않는 패널이 남아 다음 호출을 가로막는다.
+            try
             {
-                panel.Show(frame);
+                Rectangle bounds = panel.OverlayBounds(frame, cursor);
+                panel.backdrop = CaptureScreen(bounds);
+                panel.radialMenu.BackdropImage = panel.backdrop;
+                panel.StartPosition = FormStartPosition.Manual;
+                panel.Bounds = bounds;
+                panel.radialMenu.MenuCenter = new Point(cursor.X - bounds.X, cursor.Y - bounds.Y);
+                panel.FormClosed += OnPanelClosed;
+
+                if (frame != null)
+                {
+                    panel.Show(frame);
+                }
+                else
+                {
+                    panel.Show();
+                }
+
+                openPanel = panel;
             }
-            else
+            catch (Exception)
             {
-                panel.Show();
+                panel.ReleaseBackdrop();
+                panel.Dispose();
+                throw;
             }
         }
 
@@ -98,15 +163,90 @@ namespace Modern.Lab.Hosting.Menus
             {
                 openPanel = null;
             }
+
+            ModernMenuPanelForm panel = sender as ModernMenuPanelForm;
+
+            if (panel != null)
+            {
+                panel.ReleaseBackdrop();
+            }
         }
 
-        private void ConfigureTree()
+        // 호스트가 Close 대신 Dispose 로 치워도(FormClosed 가 오지 않는다) 열린 패널 참조와 바탕 그림을 놓는다.
+        private static void OnPanelDisposed(object sender, EventArgs e)
         {
-            this.treeMenu.IdMember = Schemas.Menu.MenuId.Name;
-            this.treeMenu.ParentIdMember = Schemas.Menu.ParentMenuId.Name;
-            this.treeMenu.DisplayMember = Schemas.Menu.MenuNm.Name;
-            this.treeMenu.IconMember = IconColumn;
-            this.treeMenu.ItemActivate += this.OnMenuActivate;
+            if (ReferenceEquals(openPanel, sender))
+            {
+                openPanel = null;
+            }
+
+            ModernMenuPanelForm panel = sender as ModernMenuPanelForm;
+
+            if (panel != null)
+            {
+                panel.ReleaseBackdrop();
+            }
+        }
+
+        private void ReleaseBackdrop()
+        {
+            if (this.backdrop != null)
+            {
+                this.backdrop.Dispose();
+                this.backdrop = null;
+            }
+        }
+
+        private void ConfigureMenu()
+        {
+            this.radialMenu.IdMember = Schemas.Menu.MenuId.Name;
+            this.radialMenu.ParentIdMember = Schemas.Menu.ParentMenuId.Name;
+            this.radialMenu.DisplayMember = Schemas.Menu.MenuNm.Name;
+            this.radialMenu.IconMember = IconColumn;
+            this.radialMenu.OpenableMember = OpenableColumn;
+            this.radialMenu.ItemActivate += this.OnMenuActivate;
+            this.radialMenu.CloseRequested += this.OnMenuCloseRequested;
+
+            if (ThemeButtonVisible)
+            {
+                this.radialMenu.HubButtonGlyph = ThemeIcon;
+                this.radialMenu.HubButtonToolTip = ThemeButtonTip;
+                this.radialMenu.HubButtonClick += this.OnThemeButtonClick;
+            }
+        }
+
+        // 테마 창은 패널이 주인인 모달 창이라 떠 있는 동안 패널이 닫히지 않는다. 닫힌 뒤에는 검색 칸으로 포커스를 돌린다 — 검색 · ↑↓ · Esc 가
+        // 검색 칸에 붙어 있다. WPF 이벤트 처리 중에 모달 창을 띄우지 않도록 다음 차례로 미룬다.
+        private void OnThemeButtonClick(object sender, EventArgs e)
+        {
+            if (this.IsHandleCreated && !this.IsDisposed)
+            {
+                this.BeginInvoke(new MethodInvoker(this.ShowThemeFromPanel));
+            }
+        }
+
+        private void ShowThemeFromPanel()
+        {
+            if (this.IsDisposed)
+            {
+                return;
+            }
+
+            ModernThemeDialogForm.ShowFor(this);
+
+            if (!this.IsDisposed)
+            {
+                this.radialMenu.FocusSearch();
+            }
+        }
+
+        // WPF 이벤트 처리 중에 호스트를 치우지 않도록 닫기는 다음 차례로 미룬다.
+        private void OnMenuCloseRequested(object sender, EventArgs e)
+        {
+            if (this.IsHandleCreated && !this.IsDisposed)
+            {
+                this.BeginInvoke(new MethodInvoker(this.Close));
+            }
         }
 
         protected override void OnShown(EventArgs e)
@@ -118,11 +258,12 @@ namespace Modern.Lab.Hosting.Menus
                 return;
             }
 
-            this.ActiveControl = this.treeMenu;
+            this.ActiveControl = this.radialMenu;
+            this.radialMenu.FocusSearch();
 
             if (cachedMenus != null)
             {
-                this.treeMenu.DataSource = cachedMenus;
+                this.radialMenu.DataSource = cachedMenus;
                 return;
             }
 
@@ -137,7 +278,7 @@ namespace Modern.Lab.Hosting.Menus
 
             if (missing.Length > 0)
             {
-                this.treeMenu.DataSource = null;
+                this.radialMenu.DataSource = null;
                 this.ShowErrorMessage(
                         this.QueryFailedCaption,
                         ResponseColumns.MissingWhy,
@@ -148,7 +289,7 @@ namespace Modern.Lab.Hosting.Menus
 
             DataTable prepared = PrepareMenus(menus);
             cachedMenus = prepared;
-            this.treeMenu.DataSource = prepared;
+            this.radialMenu.DataSource = prepared;
         }
 
         private static string MissingMenuColumns(DataTable menus)
@@ -180,7 +321,8 @@ namespace Modern.Lab.Hosting.Menus
             return string.Join(", ", names.ToArray());
         }
 
-        // 정렬 칸 순서로 행을 다시 담고 글리프 칸을 붙인다 — 트리는 행 순서대로 자식을 잇는다. 원본 표는 건드리지 않는다.
+        // 정렬 칸 순서로 행을 다시 담고 글리프 칸 · 열 수 있음 칸을 붙인다 — 원형 메뉴는 행 순서대로 자식을 늘어놓는다.
+        // 열 수 있는지는 여기서(폼 이름이 있는지) 정해 넘기므로 컨트롤은 업무 컬럼을 모른다. 원본 표는 건드리지 않는다.
         private static DataTable PrepareMenus(DataTable source)
         {
             DataTable prepared = source == null ? new DataTable() : source.Clone();
@@ -188,6 +330,11 @@ namespace Modern.Lab.Hosting.Menus
             if (!prepared.Columns.Contains(IconColumn))
             {
                 prepared.Columns.Add(IconColumn, typeof(string));
+            }
+
+            if (!prepared.Columns.Contains(OpenableColumn))
+            {
+                prepared.Columns.Add(OpenableColumn, typeof(string));
             }
 
             if (source == null)
@@ -208,7 +355,12 @@ namespace Modern.Lab.Hosting.Menus
             {
                 prepared.ImportRow(entry.Value);
                 DataRow copy = prepared.Rows[prepared.Rows.Count - 1];
-                copy[IconColumn] = Schemas.Menu.FormNm.Text(entry.Value).Length == 0 ? FolderIcon : ScreenIcon;
+                bool openable = Schemas.Menu.FormNm.Text(entry.Value).Length > 0;
+                string icon;
+                copy[IconColumn] = menuIcons.TryGetValue(Schemas.Menu.MenuId.Text(entry.Value), out icon)
+                        ? icon
+                        : (openable ? ScreenIcon : FolderIcon);
+                copy[OpenableColumn] = openable ? "Y" : "N";
             }
 
             return prepared;
@@ -243,7 +395,7 @@ namespace Modern.Lab.Hosting.Menus
 
         private void OnMenuActivate(object sender, EventArgs e)
         {
-            DataRow row = SelectedRow(this.treeMenu.SelectedItem);
+            DataRow row = SelectedRow(this.radialMenu.SelectedItem);
 
             if (row == null)
             {
@@ -400,34 +552,62 @@ namespace Modern.Lab.Hosting.Menus
             get { return false; }
         }
 
-        // 오른쪽 가장자리 한 줄 — 셸 바탕과 패널을 가른다.
-        protected override void OnPaint(PaintEventArgs e)
+        // 덮을 자리 — 셸 창의 보이는 사각형(작업 영역 안). 셸을 모르거나 셸이 화면 밖이면 마우스 둘레의 원 크기 사각형만
+        // 덮는다(작업 영역 전체를 덮지 않는다). 모든 좌표는 이 프로세스의 배율 인식 기준 화면 좌표다.
+        private Rectangle OverlayBounds(WindowHandle frame, Point cursor)
         {
-            base.OnPaint(e);
+            Rectangle shell = frame != null ? VisibleBounds(frame.Handle) : Rectangle.Empty;
 
-            using (Pen pen = new Pen(ModernTheme.Border))
+            if (shell.Width > 0 && shell.Height > 0)
             {
-                int x = this.ClientSize.Width - 1;
-                e.Graphics.DrawLine(pen, x, 0, x, this.ClientSize.Height);
+                Rectangle visible = Rectangle.Intersect(shell, Screen.FromRectangle(shell).WorkingArea);
+
+                if (visible.Width > 0 && visible.Height > 0)
+                {
+                    return visible;
+                }
             }
+
+            Rectangle area = Screen.FromPoint(cursor).WorkingArea;
+            int size = LooseSizeDip * Math.Max(96, ScreenDpi.Of(this)) / 96;
+            Rectangle loose = new Rectangle(cursor.X - (size / 2), cursor.Y - (size / 2), size, size);
+
+            loose.X = Math.Max(area.Left, Math.Min(loose.X, area.Right - loose.Width));
+            loose.Y = Math.Max(area.Top, Math.Min(loose.Y, area.Bottom - loose.Height));
+
+            return Rectangle.Intersect(loose, area);
         }
 
-        // 셸 창의 보이는 왼쪽 가장자리에 그 창 높이로 붙는다 — 작업 영역 밖으로 나가지 않는다. 창을 모르면 커서가 있는 화면의 왼쪽이다.
-        private void PlaceBeside(WindowHandle frame)
+        // 덮을 자리의 화면을 찍는다 — 옅게 비치는 바탕으로 쓴다. 찍지 못하면 null 이고 테마 바탕색으로 연다.
+        private static Bitmap CaptureScreen(Rectangle bounds)
         {
-            Rectangle bounds = frame != null ? VisibleBounds(frame.Handle) : Rectangle.Empty;
-            Rectangle area = bounds.Width > 0 && bounds.Height > 0
-                    ? Screen.FromRectangle(bounds).WorkingArea
-                    : Screen.FromPoint(Cursor.Position).WorkingArea;
-            Rectangle visible = Rectangle.Intersect(bounds, area);
-
-            if (visible.Width <= 0 || visible.Height <= 0)
+            if (bounds.Width <= 0 || bounds.Height <= 0)
             {
-                visible = area;
+                return null;
             }
 
-            this.StartPosition = FormStartPosition.Manual;
-            this.Bounds = new Rectangle(visible.Left, visible.Top, Math.Min(this.Width, visible.Width), visible.Height);
+            Bitmap bitmap = null;
+
+            try
+            {
+                bitmap = new Bitmap(bounds.Width, bounds.Height);
+
+                using (Graphics graphics = Graphics.FromImage(bitmap))
+                {
+                    graphics.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size);
+                }
+
+                return bitmap;
+            }
+            catch (Exception failure) when (failure is ExternalException || failure is ArgumentException)
+            {
+                if (bitmap != null)
+                {
+                    bitmap.Dispose();
+                }
+
+                return null;
+            }
         }
 
         // 창의 보이는 테두리 — Windows 10 이후 창 사각형(GetWindowRect)에는 양옆 · 아래에 보이지 않는 크기 조절 테두리(약 7px)가 들어 있다.
