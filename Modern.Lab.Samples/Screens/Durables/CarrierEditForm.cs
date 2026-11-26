@@ -125,6 +125,8 @@ namespace Modern.Lab.Samples
 
         internal bool DurableChanged { get; private set; }
 
+        internal string SuccessText { get; private set; }
+
         private void OnFormLoad(object sender, EventArgs e)
         {
             DataTable typeTable = new DataTable();
@@ -1904,6 +1906,63 @@ namespace Modern.Lab.Samples
             return this.cboTarget.SelectedValue as string ?? string.Empty;
         }
 
+        private static string PlanCountText(DataTable plan)
+        {
+            int wafers = 0;
+            int chips = 0;
+            int lamellas = 0;
+
+            if (plan != null)
+            {
+                foreach (DataRow row in plan.Rows)
+                {
+                    if (Schemas.DurableWafer.WfId.Text(row).Length == 0)
+                    {
+                        continue;
+                    }
+
+                    string kind = Schemas.DurableWafer.SubProdTyp.Text(row);
+
+                    if (kind == Schemas.DurableLamella.SubProdTyp.Chip.Value)
+                    {
+                        chips++;
+                    }
+                    else if (kind == Schemas.DurableLamella.SubProdTyp.Lamella.Value)
+                    {
+                        lamellas++;
+                    }
+                    else
+                    {
+                        wafers++;
+                    }
+                }
+            }
+
+            List<string> parts = new List<string>();
+
+            if (wafers > 0)
+            {
+                parts.Add(CountText(wafers, "wafer", "wafers"));
+            }
+
+            if (chips > 0)
+            {
+                parts.Add(CountText(chips, "chip", "chips"));
+            }
+
+            if (lamellas > 0)
+            {
+                parts.Add(CountText(lamellas, "lamella", "lamellas"));
+            }
+
+            return parts.Count == 0 ? CountText(0, "wafer", "wafers") : string.Join(" · ", parts.ToArray());
+        }
+
+        private static string CountText(int count, string one, string many)
+        {
+            return count.ToString("N0") + " " + (count == 1 ? one : many);
+        }
+
         private void MoveBetween(
                 DataRow source, DataRow target, DataTable wafers, DataTable plan, string emptyMessage)
         {
@@ -1929,23 +1988,17 @@ namespace Modern.Lab.Samples
                     delegate { return MoveWafers(durableTyp, source, target, plan, description); },
                     delegate(DataActionResult reply)
                     {
+                        string done = PlanCountText(plan) + (this.IsAlign ? " aligned in " : " moved to ") + toId + ".";
+
                         if (this.SourceLocked)
                         {
                             this.DurableChanged = true;
-                        }
-
-                        this.ShowToast(
-                                reply.Count.ToString("N0")
-                                        + (this.IsAlign ? " wafers aligned in " : " wafers moved to ")
-                                        + toId + ".",
-                                ToastKind.Success);
-
-                        if (this.SourceLocked)
-                        {
+                            this.SuccessText = done;
                             this.Close();
                             return;
                         }
 
+                        this.ShowToast(done, ToastKind.Success);
                         this.ReloadCarrierLists(this.SourceId(), this.TargetId());
                     },
                     this.HandleCarrierActionRejected,

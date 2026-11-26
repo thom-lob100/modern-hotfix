@@ -28,6 +28,7 @@ namespace Modern.Lab.Samples
         // SUB_PROD_TYP
         // SLOT_NO
         // WF_ID
+        // LOT_ID
         // FINGER_ID
         private DataTable GetDurableWafers(RequestParameters parameters)
         {
@@ -41,6 +42,7 @@ namespace Modern.Lab.Samples
             return this.RequestFields("EditDurable",
                     "SOURCE_ID", Schemas.Durable.DurableId.Text(source),
                     "TARGET_ID", Schemas.Durable.DurableId.Text(target),
+                    "LOT_IDS", parameters.Value(Schemas.Criteria.LotIds),
                     "SOURCE_SLOT_NOS", parameters.Value(Schemas.Criteria.SlotNos),
                     "SOURCE_WAFER_IDS", parameters.Value(Schemas.Criteria.WfIds),
                     "TARGET_SLOT_NOS", parameters.Value(Schemas.Criteria.TargetSlotNos),
@@ -53,6 +55,7 @@ namespace Modern.Lab.Samples
             return this.RequestFields("EditDurable",
                     "SOURCE_ID", Schemas.Durable.DurableId.Text(source),
                     "TARGET_ID", Schemas.Durable.DurableId.Text(target),
+                    "LOT_IDS", parameters.Value(Schemas.Criteria.LotIds),
                     "SOURCE_STUB_SLOT_NOS", parameters.Value(Schemas.Criteria.StubSlotNos),
                     "SOURCE_CHIP_IDS", parameters.Value(Schemas.Criteria.ChipIds),
                     "TARGET_STUB_SLOT_NOS", parameters.Value(Schemas.Criteria.TargetStubSlotNos),

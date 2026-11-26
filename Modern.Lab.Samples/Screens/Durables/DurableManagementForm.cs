@@ -1488,6 +1488,11 @@ namespace Modern.Lab.Samples
                 {
                     this.ExecuteSearch(true);
                 }
+
+                if (!string.IsNullOrEmpty(editor.SuccessText))
+                {
+                    this.ShowToast(editor.SuccessText, ToastKind.Success);
+                }
             }
         }
 

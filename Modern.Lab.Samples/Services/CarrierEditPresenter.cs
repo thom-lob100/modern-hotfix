@@ -105,7 +105,32 @@ namespace Modern.Lab.Samples.Services
                     Schemas.Criteria.LamellaIds, PlanList(plan, lamella, idColumn),
                     Schemas.Criteria.LccSlotNos, PlanList(plan, lamella, PlanSourceSlotColumn),
                     Schemas.Criteria.TargetLccSlotNos, PlanList(plan, lamella, PlanTargetSlotColumn),
+                    Schemas.Criteria.LotIds, PlanLotIds(plan),
                     Schemas.Criteria.Description, description);
+        }
+
+        internal static string PlanLotIds(DataTable plan)
+        {
+            List<string> lots = new List<string>();
+
+            if (plan == null)
+            {
+                return string.Empty;
+            }
+
+            foreach (DataRow row in plan.Rows)
+            {
+                string lotId = Schemas.DurableWafer.LotId.Text(row);
+
+                if (Schemas.DurableWafer.WfId.Text(row).Length == 0 || lotId.Length == 0 || lots.Contains(lotId))
+                {
+                    continue;
+                }
+
+                lots.Add(lotId);
+            }
+
+            return string.Join(",", lots);
         }
 
         internal static string PlanList(DataTable plan, string subProdTyp, string columnName)
