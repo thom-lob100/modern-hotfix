@@ -50,12 +50,20 @@ namespace Modern.Lab.Hosting
         private readonly List<Exception> pendingFailures = new List<Exception>();
         private string showingErrorDetails = string.Empty;
 
+        // 띄우는 오류 창 · 스티키 알림의 아이콘 그림 — 상세(showingErrorDetails)처럼 필드로 건네 재정의 가능한 표시 자리의 시그니처를 지킨다.
+        private Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol showingErrorSymbol;
+        private Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol showingNoticeSymbol;
+
         private readonly Dictionary<string, DateTime> lastLoadSuccessTimes =
                 new Dictionary<string, DateTime>(StringComparer.Ordinal);
         private readonly HashSet<string> staleChannels =
                 new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> silentFailureChannels =
                 new HashSet<string>(StringComparer.Ordinal);
+
+        // 조용한 조회가 실패한 채널마다 그 실패의 그림 — 스티키 알림의 아이콘과 갱신 기준(NoticeBasis)이 본다.
+        private readonly Dictionary<string, Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol> silentFailureSymbols =
+                new Dictionary<string, Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol>(StringComparer.Ordinal);
         private DateTime lastAnyLoadSuccessTime;
 
         private const string failureDialogKey = "modernformbase.load-failure";
@@ -189,6 +197,10 @@ namespace Modern.Lab.Hosting
         /// <summary>메뉴 패널(<c>ModernMenuPanelForm</c>)을 여닫는 단축키 — 기본 Ctrl+Shift+M, <see cref="Keys.None"/> 이면 없음(2026-11-26).
         /// 회사는 <c>ModernFormBase.Host.cs</c> 의 <c>AdaptToHost()</c> 에서 겹치지 않는 키로 바꾼다.</summary>
         public static Keys MenuPanelShortcut { get; set; } = Keys.Control | Keys.Shift | Keys.M;
+
+        /// <summary>메뉴 패널을 여닫는 마우스 버튼 — 기본 휠 버튼(<see cref="MouseButtons.Middle"/>), <see cref="MouseButtons.None"/> 이면 없음(2026-11-26).
+        /// 휠 버튼만 쓸 수 있고 다른 값은 None 과 같다. 회사 프레임워크가 휠 버튼을 쓰면 <c>AdaptToHost()</c> 에서 None 으로 끈다.</summary>
+        public static MouseButtons MenuPanelMouseButton { get; set; } = MouseButtons.Middle;
 
         // 메뉴 패널 연결(ModernFormBase.Menu.cs) — 그 파일을 함께 컴파일하지 않는 프로젝트(갤러리)에서는 빈 호출이다.
         partial void MenuPanelProcessCmdKey(Keys keyData, ref bool handled);
@@ -876,13 +888,55 @@ namespace Modern.Lab.Hosting
             this.RenderStickyNotice();
         }
 
+        // 스티키 알림의 갱신 기준 — 실패 채널, 알림이 실제로 보일 대표 그림, 계약 안내 글자. 대표 그림이 바뀔 때만(끊김이 거절로 바뀌는 등)
+        // 다시 그리고, 보이지 않는 채널의 그림만 바뀌었으면 닫은 알림을 다시 띄우지 않는다.
         private string NoticeBasis()
         {
             List<string> stale = new List<string>(this.silentFailureChannels);
             stale.Sort(StringComparer.Ordinal);
 
             return string.Join(",", stale.ToArray())
+                    + "|" + this.StickyNoticeSymbol()
                     + "|" + this.contractNoticeText;
+        }
+
+        private Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol SilentFailureSymbol(string channel)
+        {
+            Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol symbol;
+
+            return this.silentFailureSymbols.TryGetValue(channel, out symbol)
+                    ? symbol
+                    : Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default;
+        }
+
+        // 여러 채널이 함께 실패했으면 끊김 > 응답 없음 > 기본 순으로 하나를 고른다 — 채널 순서와 무관하게 같은 그림이다.
+        private Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol StickyNoticeSymbol()
+        {
+            Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol result =
+                    Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default;
+
+            foreach (string channel in this.silentFailureChannels)
+            {
+                Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol symbol = this.SilentFailureSymbol(channel);
+
+                if (symbol == Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Disconnected)
+                {
+                    return symbol;
+                }
+
+                if (symbol == Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.NoReply)
+                {
+                    result = symbol;
+                }
+            }
+
+            return result;
+        }
+
+        private void ForgetSilentFailure(string channel)
+        {
+            this.silentFailureChannels.Remove(channel);
+            this.silentFailureSymbols.Remove(channel);
         }
 
         private void RenderStickyNotice()
@@ -898,10 +952,20 @@ namespace Modern.Lab.Hosting
 
             if (this.silentFailureChannels.Count > 0)
             {
-                this.ShowStickyNotice(
-                        this.BuildStaleNoticeText(this.StaleLeadText(this.silentFailureChannels.Count), this.silentFailureChannels)
-                                + " " + this.RetryingText,
-                        Modern.Lab.Controls.Wpf.Display.ToastKind.Error);
+                this.showingNoticeSymbol = this.StickyNoticeSymbol();
+
+                try
+                {
+                    this.ShowStickyNotice(
+                            this.BuildStaleNoticeText(this.StaleLeadText(this.silentFailureChannels.Count), this.silentFailureChannels)
+                                    + " " + this.RetryingText,
+                            Modern.Lab.Controls.Wpf.Display.ToastKind.Error);
+                }
+                finally
+                {
+                    this.showingNoticeSymbol = Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default;
+                }
+
                 return;
             }
 
@@ -957,6 +1021,18 @@ namespace Modern.Lab.Hosting
             get { return "The server could not be reached."; }
         }
 
+        /// <summary>시간 초과의 Why 줄 — 시간 초과 예외가 자기 문구를 갖지 않았을 때(전송 계층이 감싼 웹 시간 초과 등).</summary>
+        protected virtual string ServerTimeoutText
+        {
+            get { return "The server did not reply in time."; }
+        }
+
+        /// <summary>서버가 HTTP 오류(401 · 403 · 500 등)로 응답했을 때의 Why 줄 — 닿지 못한 것이 아니라 응답이 오류였다. 원문은 상세로 간다.</summary>
+        protected virtual string ServerErrorReplyText
+        {
+            get { return "The server returned an error."; }
+        }
+
         /// <summary>오류 창 본문의 첫 줄 라벨 — 무엇이 잘못됐는가.</summary>
         protected virtual string WhyLabel
         {
@@ -1003,6 +1079,15 @@ namespace Modern.Lab.Hosting
         protected virtual string ActionLostText
         {
             get { return "The server did not reply."; }
+        }
+
+        /// <summary>
+        /// Next 줄 — 실행을 서버가 HTTP 오류로 돌려줬을 때. 게이트웨이 시간 초과(504)처럼 서버에서는 처리됐을 수 있어, 지원팀 안내 앞에
+        /// 다시 실행하기 전 결과 확인을 둔다.
+        /// </summary>
+        protected virtual string ActionErrorReplyNextText
+        {
+            get { return "Refresh to see whether it went through before running it again. If it keeps failing, copy the details and send them to support."; }
         }
 
         /// <summary>Next 줄 — 실행 중 응답이 오지 않았을 때.</summary>
@@ -1064,7 +1149,7 @@ namespace Modern.Lab.Hosting
 
             this.stickyNoticeShowing = sticky;
             this.sharedToast.BringToFront();
-            this.sharedToast.Show(message, kind, sticky);
+            this.sharedToast.Show(message, kind, sticky, this.showingNoticeSymbol);
         }
 
         private int queryDepth;
@@ -1387,20 +1472,97 @@ namespace Modern.Lab.Hosting
 
             if (this.IsLostReply(failure))
             {
-                return this.ConnectionFailureText(replyKind == "lost" ? failure.InnerException : failure);
+                Exception cause = replyKind == "lost" ? failure.InnerException : failure;
+
+                return RepliedWithError(cause) ? this.ServerErrorReplyText : this.ConnectionFailureText(cause);
             }
 
             return this.ScreenErrorText;
         }
 
-        // 시간 초과는 자기 문구가 이미 현업용이라 그대로("The server did not reply within 30 seconds."), 나머지 통신 실패는 고정 문구.
+        // 시간 초과의 Why — 이 베이스가 만든 조회 기한 문구("The server did not reply within 30 seconds.")만 그대로 보이고,
+        // 전송 계층 · 외부 코드가 만든 시간 초과는 고정 문구다(그 원문은 주소 · 내부 코드를 담을 수 있어 상세로만 간다). 나머지 통신 실패도 고정 문구.
         private string ConnectionFailureText(Exception cause)
         {
-            TimeoutException timeout = cause as TimeoutException;
+            Exception timeout = TimeoutCause(cause);
 
-            return timeout != null && timeout.Message.Length > 0
+            if (timeout == null)
+            {
+                return this.ServerUnreachableText;
+            }
+
+            return timeout.Data[QueryDeadlineKey] is bool && (bool)timeout.Data[QueryDeadlineKey]
                     ? timeout.Message
-                    : this.ServerUnreachableText;
+                    : this.ServerTimeoutText;
+        }
+
+        // 이 베이스가 직접 만든 조회 기한 예외의 표시 — 그 문구만 현업용이라 Why 에 그대로 쓴다.
+        private const string QueryDeadlineKey = "ModernQueryDeadline";
+
+        private static TimeoutException QueryDeadline(string message)
+        {
+            TimeoutException deadline = new TimeoutException(message);
+            deadline.Data[QueryDeadlineKey] = true;
+            return deadline;
+        }
+
+        // 통신 실패의 원인 사슬에서 응답 시간 초과를 찾는다. 없으면 null.
+        // TimeoutException · 상태가 Timeout 인 WebException · SQL 시간 초과(SqlException 번호 -2 — 연결 시간 초과도 같은 번호라 함께 시계다).
+        // 소켓의 SocketError.TimedOut 은 보내는 중(쓰기)과 받는 중(읽기)이 같은 모양이라 넣지 않는다 — 수신 단계의 시간 초과를 시계로
+        // 보이려면 전송 계층이 TimeoutException 으로 감싸 던진다.
+        private static Exception TimeoutCause(Exception cause)
+        {
+            for (Exception current = cause; current != null; current = current.InnerException)
+            {
+                System.Net.WebException web = current as System.Net.WebException;
+                System.Data.SqlClient.SqlException sql = current as System.Data.SqlClient.SqlException;
+
+                if (current is TimeoutException
+                        || (web != null && web.Status == System.Net.WebExceptionStatus.Timeout)
+                        || (sql != null && sql.Number == -2))
+                {
+                    return current;
+                }
+            }
+
+            return null;
+        }
+
+        // 서버가 응답은 했고 그 응답이 오류였는지 — HTTP 오류(401 · 403 · 500 등)는 WebException 의 ProtocolError 로 온다. 끊김이 아니다.
+        private static bool RepliedWithError(Exception cause)
+        {
+            for (Exception current = cause; current != null; current = current.InnerException)
+            {
+                System.Net.WebException web = current as System.Net.WebException;
+
+                if (web != null && web.Status == System.Net.WebExceptionStatus.ProtocolError)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // 실패 창 · 스티키 알림의 아이콘 그림 — Why · Next 와 같은 분류를 쓴다. 서버에 닿지 못했으면 끊김, 응답이 시간 안에 오지 않았으면
+        // 시계, 서버 거절 · 화면 오류 · 서버가 오류로 응답한 HTTP 실패는 기본 X 다(2026-11-27). 묶인 조회는 창의 제목 · 본문을 정한 첫 실패로 고른다.
+        private Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol FailureSymbol(Exception failure)
+        {
+            if (ServerReplyKind(failure) == "rejected" || !this.IsLostReply(failure))
+            {
+                return Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default;
+            }
+
+            Exception cause = ServerReplyKind(failure) == "lost" ? failure.InnerException : failure;
+
+            if (RepliedWithError(cause))
+            {
+                return Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default;
+            }
+
+            return TimeoutCause(cause) != null
+                    ? Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.NoReply
+                    : Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Disconnected;
         }
 
         /// <summary>
@@ -1421,14 +1583,21 @@ namespace Modern.Lab.Hosting
 
             if (this.IsLostReply(failure))
             {
+                Exception cause = replyKind == "lost" ? failure.InnerException : failure;
+
+                // 서버가 HTTP 오류로 응답했으면 연결 점검이 아니다 — 원문(상세)을 지원팀에 보낸다. 실행은 서버에서 처리됐을 수 있어
+                // 다시 실행하기 전 결과 확인을 먼저 안내한다.
+                if (RepliedWithError(cause))
+                {
+                    return afterAction ? this.ActionErrorReplyNextText : this.SupportNextText;
+                }
+
                 if (afterAction)
                 {
                     return this.ActionLostNextText;
                 }
 
-                Exception cause = replyKind == "lost" ? failure.InnerException : failure;
-
-                return cause is TimeoutException ? this.QueryTimeoutNextText : this.QueryUnreachableNextText;
+                return TimeoutCause(cause) != null ? this.QueryTimeoutNextText : this.QueryUnreachableNextText;
             }
 
             return this.SupportNextText;
@@ -1490,13 +1659,22 @@ namespace Modern.Lab.Hosting
         /// <returns>상세 글자(없으면 빈 값).</returns>
         protected static string FailureDetails(Exception failure)
         {
+            return FailureDetails(failure, null);
+        }
+
+        // 상세 — requestText 가 있으면 그것이 이번 요청의 전문이다(예외의 Data["Request"] 보다 먼저). 전송 계층이 같은 예외 객체를 여러 요청에
+        // 돌려줄 수 있어 예외에 써 넣지 않고 여기서 고른다.
+        private static string FailureDetails(Exception failure, string requestText)
+        {
             if (failure == null)
             {
                 return string.Empty;
             }
 
             string channel = Convert.ToString(failure.Data["Channel"]) ?? string.Empty;
-            string request = Convert.ToString(failure.Data["Request"]) ?? string.Empty;
+            string request = string.IsNullOrEmpty(requestText)
+                    ? Convert.ToString(failure.Data["Request"]) ?? string.Empty
+                    : requestText;
             string code = Convert.ToString(failure.Data["Code"]) ?? string.Empty;
             List<string> lines = new List<string>();
 
@@ -1567,10 +1745,30 @@ namespace Modern.Lab.Hosting
             // 마지막 성공 시각 안내는 서버 쪽 실패에만, 본문 아래 별도 줄로 — 사유와 한 문단에 이으면 읽기 어려웠다(2026-10-28).
             bool serverSide = this.IsServerSideFailure(first);
 
-            this.ShowErrorMessage(
+            this.ShowFailureMessage(
                     serverSide ? this.QueryFailedCaption : this.ScreenErrorCaption,
                     serverSide ? body + Environment.NewLine + Environment.NewLine + this.StaleBasisText() : body,
-                    string.Join(Environment.NewLine + Environment.NewLine, detailBlocks.ToArray()));
+                    string.Join(Environment.NewLine + Environment.NewLine, detailBlocks.ToArray()),
+                    this.FailureSymbol(first));
+        }
+
+        // 아이콘 그림을 실어 오류 창을 띄운다 — 그림은 필드로 ShowMessage 에 건네고, 재정의 가능한 ShowErrorMessage 를 그대로 거친다.
+        private void ShowFailureMessage(
+                string caption,
+                string message,
+                string details,
+                Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol symbol)
+        {
+            this.showingErrorSymbol = symbol;
+
+            try
+            {
+                this.ShowErrorMessage(caption, message, details);
+            }
+            finally
+            {
+                this.showingErrorSymbol = Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default;
+            }
         }
 
         protected bool LoadFailureSilent
@@ -1602,10 +1800,14 @@ namespace Modern.Lab.Hosting
             }
 
             if (kind == Modern.Lab.Controls.Wpf.Display.ModernMessageKind.Error
-                    && this.showingErrorDetails.Length > 0)
+                    && (this.showingErrorDetails.Length > 0
+                            || this.showingErrorSymbol != Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default))
             {
+                // 그림은 이 창 하나에만 — 창이 떠 있는 동안 다른 오류 창이 뜨면 기본 X 로 시작한다.
+                Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol symbol = this.showingErrorSymbol;
+                this.showingErrorSymbol = Modern.Lab.Controls.Wpf.Display.ModernMessageSymbol.Default;
                 Modern.Lab.WinForms.Controls.Dialogs.ModernMessageDialog.ShowError(
-                        this, caption, message, this.showingErrorDetails);
+                        this, caption, message, this.showingErrorDetails, symbol);
                 return;
             }
 
@@ -1862,7 +2064,7 @@ namespace Modern.Lab.Hosting
                 {
                     ThreadPool.QueueUserWorkItem(delegate(object state)
                     {
-                        settle(default(T), new TimeoutException(
+                        settle(default(T), QueryDeadline(
                                 "The server has not replied to the previous request yet."));
                     });
                     return;
@@ -1890,7 +2092,7 @@ namespace Modern.Lab.Hosting
                         this.abandonedQueries[key] = count + 1;
                     }
 
-                    settle(default(T), new TimeoutException(string.Format(
+                    settle(default(T), QueryDeadline(string.Format(
                             System.Globalization.CultureInfo.InvariantCulture,
                             "The server did not reply within {0:0} seconds.",
                             limit.TotalSeconds)));
@@ -2071,7 +2273,7 @@ namespace Modern.Lab.Hosting
             this.NextLoadVersion(key);
 
             this.staleChannels.Remove(key);
-            this.silentFailureChannels.Remove(key);
+            this.ForgetSilentFailure(key);
             this.RenderStickyNotice();
         }
 
@@ -2132,6 +2334,12 @@ namespace Modern.Lab.Hosting
                 if (failure != null)
                 {
                     this.NotifyLoadFailure(key, silent);
+
+                    if (silent && key != null)
+                    {
+                        this.silentFailureSymbols[key] = this.FailureSymbol(failure);
+                    }
+
                     this.loadFailureSilent = silent;
 
                     try
@@ -2192,7 +2400,7 @@ namespace Modern.Lab.Hosting
                 }
                 else
                 {
-                    this.silentFailureChannels.Remove(channel);
+                    this.ForgetSilentFailure(channel);
                 }
             }
 
@@ -2265,7 +2473,7 @@ namespace Modern.Lab.Hosting
             this.lastLoadSuccessTimes[channel] = now;
             this.lastAnyLoadSuccessTime = now;
             this.staleChannels.Remove(channel);
-            this.silentFailureChannels.Remove(channel);
+            this.ForgetSilentFailure(channel);
             this.SettleNoticeAfterServerContact(true);
         }
 

@@ -1,0 +1,148 @@
+<UserControl x:Class="Modern.Lab.Controls.Wpf.Display.ModernToastControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:common="clr-namespace:Modern.Lab.Controls.Wpf.Common"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             mc:Ignorable="d"
+             TextOptions.TextFormattingMode="Ideal"
+             TextOptions.TextRenderingMode="ClearType"
+             UseLayoutRounding="True"
+             x:Name="RootControl"
+             FontFamily="{DynamicResource Font.Family}"
+             d:DesignWidth="280" d:DesignHeight="44">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <common:SharedResourceDictionary Source="/Modern.Lab.Commons;component/Themes/Tokens.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- 복사/닫기용 소형 아이콘 버튼 — 평소엔 투명, 호버 시 옅은 면.
+                 카드 클릭=닫기와 겹치지 않게 버튼이 클릭 이벤트를 소비한다(WPF Button 기본). -->
+            <Style x:Key="ActionIconButton" TargetType="Button">
+                <Setter Property="Width" Value="24" />
+                <Setter Property="Height" Value="24" />
+                <Setter Property="Margin" Value="8,0,0,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="Chrome"
+                                    Background="Transparent"
+                                    CornerRadius="{StaticResource Radius.Sm}">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Chrome" Property="Background"
+                                            Value="{StaticResource Brush.HoverBackground}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- 토스트 카드: 종류별 색 아이콘 원 + 메시지(+ Error/Warning은 복사, Error는 닫기).
+         표시/숨김과 위치·수명은 래퍼가 담당 -->
+    <Border Background="{StaticResource Brush.Surface}"
+            BorderBrush="{StaticResource Brush.Border}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource Radius.Lg}"
+            Padding="12,10">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Border x:Name="IconCircle"
+                    Grid.Column="0"
+                    Width="20" Height="20"
+                    CornerRadius="10"
+                    VerticalAlignment="Center">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{StaticResource Brush.Accent}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Kind, ElementName=RootControl}" Value="Success">
+                                <Setter Property="Background" Value="{StaticResource Brush.StatusSuccess}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Kind, ElementName=RootControl}" Value="Warning">
+                                <Setter Property="Background" Value="{StaticResource Brush.StatusWarning}" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding Kind, ElementName=RootControl}" Value="Error">
+                                <Setter Property="Background" Value="{StaticResource Brush.ErrorBorder}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <!-- 오류 종류의 글자는 코드가 그림(Symbol)과 글꼴 유무를 보고 정한다 — 아래 Error 트리거는 디자인 타임 기본값이다. -->
+                <TextBlock x:Name="IconGlyph"
+                           FontFamily="{StaticResource Font.Family.Icon}"
+                           FontSize="{StaticResource Font.Size.IconSm}"
+                           Foreground="{StaticResource Brush.OnAccent}"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Text" Value="&#xE946;" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Kind, ElementName=RootControl}" Value="Success">
+                                    <Setter Property="Text" Value="&#xE73E;" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Kind, ElementName=RootControl}" Value="Warning">
+                                    <Setter Property="Text" Value="&#xE7BA;" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Kind, ElementName=RootControl}" Value="Error">
+                                    <Setter Property="Text" Value="&#xE711;" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Border>
+
+            <!-- 긴 실패 사유가 잘리지 않게 폭 상한에서 줄바꿈한다 (2026-08-23 현장 보고). -->
+            <TextBlock Grid.Column="1"
+                       Text="{Binding Message, ElementName=RootControl}"
+                       Margin="10,0,0,0"
+                       VerticalAlignment="Center"
+                       TextWrapping="Wrap"
+                       MaxWidth="380"
+                       FontSize="{StaticResource Font.Size.Body}"
+                       Foreground="{StaticResource Brush.TextPrimary}"
+                       LayoutTransform="{Binding Path=(common:FontWidthScaling.TextWidthTransform), RelativeSource={RelativeSource Self}}" />
+
+            <Button x:Name="CopyButton"
+                    Grid.Column="2"
+                    Style="{StaticResource ActionIconButton}"
+                    Visibility="Collapsed"
+                    ToolTip="Copy message"
+                    Click="OnCopyButtonClick">
+                <TextBlock x:Name="CopyGlyph"
+                           FontFamily="{StaticResource Font.Family.Icon}"
+                           FontSize="{StaticResource Font.Size.IconSm}"
+                           Foreground="{StaticResource Brush.TextSecondary}"
+                           Text="&#xE8C8;" />
+            </Button>
+
+            <Button x:Name="CloseButton"
+                    Grid.Column="3"
+                    Style="{StaticResource ActionIconButton}"
+                    Visibility="Collapsed"
+                    ToolTip="Close"
+                    Click="OnCloseButtonClick">
+                <TextBlock FontFamily="{StaticResource Font.Family.Icon}"
+                           FontSize="{StaticResource Font.Size.IconSm}"
+                           Foreground="{StaticResource Brush.TextSecondary}"
+                           Text="&#xE8BB;" />
+            </Button>
+        </Grid>
+    </Border>
+</UserControl>
