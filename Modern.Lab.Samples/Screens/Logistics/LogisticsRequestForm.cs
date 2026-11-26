@@ -142,7 +142,7 @@ namespace Modern.Lab.Samples
                 if (row.RowState != DataRowState.Deleted && row.RowState != DataRowState.Detached
                         && TableHelper.FlagSet(row, LogisticsRequestPresenter.CheckColumn))
                 {
-                    lotIds.Add(Schemas.Logistics.LotId.Text(row));
+                    lotIds.Add(CheckKey(row));
                 }
             }
 
@@ -158,11 +158,33 @@ namespace Modern.Lab.Samples
 
             foreach (DataRow row in logistics.Rows)
             {
-                if (lotIds.Contains(Schemas.Logistics.LotId.Text(row)))
+                if (lotIds.Contains(CheckKey(row)))
                 {
                     row[LogisticsRequestPresenter.CheckColumn] = true;
                 }
             }
+        }
+
+        private static void KeepOneRowPerLot(DataTable checkedList)
+        {
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+
+            for (int index = checkedList.Rows.Count - 1; index >= 0; index--)
+            {
+                DataRow row = checkedList.Rows[index];
+
+                if (!seen.Add(Schemas.Logistics.LotId.Text(row)))
+                {
+                    checkedList.Rows.Remove(row);
+                }
+            }
+        }
+
+        private static string CheckKey(DataRow row)
+        {
+            string lotId = Schemas.Logistics.LotId.Text(row);
+
+            return lotId.Length.ToString(CultureInfo.InvariantCulture) + ":" + lotId + Schemas.Logistics.ReqSerialNo.Text(row);
         }
 
         private void OnFormLoad(object sender, EventArgs e)
@@ -281,7 +303,12 @@ namespace Modern.Lab.Samples
             {
                 outcome = await this.FetchAsync(
                         channelLogistics,
-                        () => this.GetLogistics(keyword, reqSerialNo, statusFilter, reqFromDt, reqToDt),
+                        () => this.GetLogistics(RequestParameters.Of(
+                                Schemas.Criteria.Keyword, keyword,
+                                Schemas.Logistics.ReqSerialNo, reqSerialNo,
+                                Schemas.Criteria.Status, string.Join(",", statusFilter),
+                                Schemas.Criteria.ReqFromDt, reqFromDt,
+                                Schemas.Criteria.ReqToDt, reqToDt)),
                         silent);
             }
             finally
@@ -306,6 +333,7 @@ namespace Modern.Lab.Samples
 
             DateTime daysBasis = DateTime.Now;
 
+            MarkRequestOrder(logistics);
             LogisticsRequestPresenter.ApplyWorkflowColumns(logistics, ApplyActionRules);
             RestoreChecks(logistics, checkedLots);
 
@@ -464,7 +492,7 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            DataRow source = this.FindResultRow(Schemas.Logistics.LotId.Text(e.Row));
+            DataRow source = this.FindResultRow(Schemas.Logistics.LotId.Text(e.Row), Schemas.Logistics.ReqSerialNo.Text(e.Row));
 
             if (source != null)
             {
@@ -472,7 +500,7 @@ namespace Modern.Lab.Samples
             }
         }
 
-        private DataRow FindResultRow(string lotId)
+        private DataRow FindResultRow(string lotId, string reqSerialNo)
         {
             if (this.resultData == null || lotId.Length == 0)
             {
@@ -481,7 +509,7 @@ namespace Modern.Lab.Samples
 
             foreach (DataRow row in this.resultData.Rows)
             {
-                if (Schemas.Logistics.LotId.Text(row) == lotId)
+                if (Schemas.Logistics.LotId.Text(row) == lotId && Schemas.Logistics.ReqSerialNo.Text(row) == reqSerialNo)
                 {
                     return row;
                 }
@@ -519,7 +547,7 @@ namespace Modern.Lab.Samples
 
         private void UpdateActionButtons()
         {
-            int receiveCount = 0;
+            HashSet<string> receiveLots = new HashSet<string>(StringComparer.Ordinal);
             int createCount = 0;
 
             if (this.resultData != null)
@@ -533,7 +561,7 @@ namespace Modern.Lab.Samples
 
                     if (TableHelper.FlagSet(row, LogisticsRequestPresenter.ReceiveCanColumn))
                     {
-                        receiveCount = receiveCount + 1;
+                        receiveLots.Add(Schemas.Logistics.LotId.Text(row));
                     }
 
                     if (TableHelper.FlagSet(row, LogisticsRequestPresenter.CreateCanColumn))
@@ -543,8 +571,8 @@ namespace Modern.Lab.Samples
                 }
             }
 
-            this.btnReceive.Enabled = receiveCount > 0;
-            this.btnReceive.BadgeCount = receiveCount;
+            this.btnReceive.Enabled = receiveLots.Count > 0;
+            this.btnReceive.BadgeCount = receiveLots.Count;
             this.btnCreate.Enabled = createCount > 0;
             this.btnCreate.BadgeCount = createCount;
             this.btnManualReceive.Enabled = true;
@@ -685,7 +713,9 @@ namespace Modern.Lab.Samples
             foreach (DataRow checkedRow in checkedList.Rows)
             {
                 string lotId = Schemas.Logistics.LotId.Text(checkedRow);
-                DataRow current = this.CurrentLogisticsRow(lotId);
+                DataRow current = step == "Receive"
+                        ? this.CurrentReceiveRow(lotId)
+                        : this.CurrentLogisticsRow(lotId, Schemas.Logistics.ReqSerialNo.Text(checkedRow));
                 string reason = current == null ? "The lot is no longer in the list." : LogisticsActionReason(current, step);
 
                 if (reason != null)
@@ -698,7 +728,38 @@ namespace Modern.Lab.Samples
             return true;
         }
 
-        private DataRow CurrentLogisticsRow(string lotId)
+        private DataRow CurrentReceiveRow(string lotId)
+        {
+            if (this.resultData == null || lotId.Length == 0)
+            {
+                return null;
+            }
+
+            DataRow first = null;
+
+            foreach (DataRow row in this.resultData.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted || row.RowState == DataRowState.Detached
+                        || Schemas.Logistics.LotId.Text(row) != lotId)
+                {
+                    continue;
+                }
+
+                if (CanProcessRow(row, "Receive"))
+                {
+                    return row;
+                }
+
+                if (first == null)
+                {
+                    first = row;
+                }
+            }
+
+            return first;
+        }
+
+        private DataRow CurrentLogisticsRow(string lotId, string reqSerialNo)
         {
             if (this.resultData == null || lotId.Length == 0)
             {
@@ -708,7 +769,8 @@ namespace Modern.Lab.Samples
             foreach (DataRow row in this.resultData.Rows)
             {
                 if (row.RowState != DataRowState.Deleted && row.RowState != DataRowState.Detached
-                        && Schemas.Logistics.LotId.Text(row) == lotId)
+                        && Schemas.Logistics.LotId.Text(row) == lotId
+                        && Schemas.Logistics.ReqSerialNo.Text(row) == reqSerialNo)
                 {
                     return row;
                 }
@@ -720,6 +782,7 @@ namespace Modern.Lab.Samples
         private void OnReceiveClick(object sender, EventArgs e)
         {
             DataTable receiveList = this.BuildCheckedList(LogisticsRequestPresenter.ReceiveCanColumn);
+            KeepOneRowPerLot(receiveList);
 
             if (receiveList.Rows.Count == 0)
             {
@@ -929,6 +992,7 @@ namespace Modern.Lab.Samples
                 return;
             }
             string lastServerMessage = string.Empty;
+            RequestParameters parameters = RequestParameters.Of(Schemas.Criteria.Description, description ?? string.Empty);
             string stepText = step == "Create" && keys.TrueForAll(IsAddRequest)
                     ? LogisticsRequestPresenter.AddRequestText
                     : step;
@@ -939,12 +1003,12 @@ namespace Modern.Lab.Samples
                     {
                         if (step == "Receive")
                         {
-                            return this.Receive(lot, description);
+                            return this.Receive(lot, parameters);
                         }
 
                         return IsAddRequest(lot)
-                                ? this.AddRequest(lot, description)
-                                : this.Create(lot, description);
+                                ? this.AddRequest(lot, parameters)
+                                : this.Create(lot, parameters);
                     },
                     delegate(BatchProgress progress)
                     {
