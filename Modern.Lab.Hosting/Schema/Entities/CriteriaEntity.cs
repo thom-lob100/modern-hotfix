@@ -15,6 +15,13 @@ namespace Modern.Lab.Hosting.Schema
         public readonly Field LotIds = Field("LOT_IDS").Caption("Lot Ids");
         public readonly Field SlotNos = Field("SLOT_NOS").Caption("Slots");
         public readonly Field WfIds = Field("WF_IDS").Caption("Wafer Ids");
+        public readonly Field TargetSlotNos = Field("TARGET_SLOT_NOS").Caption("Target Slots");
+        public readonly Field ChipIds = Field("CHIP_IDS").Caption("Chip Ids");
+        public readonly Field StubSlotNos = Field("STUB_SLOT_NOS").Caption("Stub Slots");
+        public readonly Field TargetStubSlotNos = Field("TARGET_STUB_SLOT_NOS").Caption("Target Stub Slots");
+        public readonly Field LamellaIds = Field("LAMELLA_IDS").Caption("Lamella Ids");
+        public readonly Field LccSlotNos = Field("LCC_SLOT_NOS").Caption("Lcc Slots");
+        public readonly Field TargetLccSlotNos = Field("TARGET_LCC_SLOT_NOS").Caption("Target Lcc Slots");
         public readonly Field Description = Field("DESCRIPTION").Caption("Description");
         public readonly Field Status = Field("STATUS").Caption("Status");
         public readonly Field ReqFromDt = Field("REQ_FROM_DT").Caption("Request From");
