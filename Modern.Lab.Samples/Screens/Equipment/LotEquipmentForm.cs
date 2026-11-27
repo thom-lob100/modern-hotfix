@@ -2624,7 +2624,9 @@ namespace Modern.Lab.Samples
         {
             EquipmentJobDialogOptions options = new EquipmentJobDialogOptions();
             options.Title = EquipmentLotPresenter.JobLabel(key) + " — " + this.decision.LotId;
-            options.SelectWafers = key == EquipmentLotPresenter.ActionJobPrep;
+            options.SelectWafers = key == EquipmentLotPresenter.ActionJobPrep
+                    || key == EquipmentLotPresenter.ActionJobStart || key == EquipmentLotPresenter.ActionJobEnd;
+            options.CheckJobTargets = key == EquipmentLotPresenter.ActionJobStart || key == EquipmentLotPresenter.ActionJobEnd;
             options.SourceCaption = options.Title;
             options.OkText = EquipmentLotPresenter.JobLabel(key);
             if (key == EquipmentLotPresenter.ActionJobPrepCancel || key == EquipmentLotPresenter.ActionJobStartCancel)
@@ -2808,11 +2810,11 @@ namespace Modern.Lab.Samples
 
             JobExecutionTarget target = options.ExecutionTarget;
             string lotId = TableHelper.CellText(job, Schemas.LotPriority.LotId.Name).Trim();
+            RequestParameters wafers = RequestParameters.Of(Schemas.Criteria.WfIds, options.WfIds ?? string.Empty);
 
             switch (key)
             {
                 case EquipmentLotPresenter.ActionJobPrep:
-                    RequestParameters wafers = RequestParameters.Of(Schemas.Criteria.WfIds, options.WfIds ?? string.Empty);
                     this.Process(
                             () => this.JobPrep(target, description, wafers),
                             "Preparing job for " + lotId + "…",
@@ -2821,7 +2823,7 @@ namespace Modern.Lab.Samples
 
                 case EquipmentLotPresenter.ActionJobStart:
                     this.Process(
-                            () => this.JobStart(target, description),
+                            () => this.JobStart(target, description, wafers),
                             "Starting job " + lotId + "…",
                             () => this.AfterJobAction(lotId));
                     break;
@@ -2834,7 +2836,7 @@ namespace Modern.Lab.Samples
                     }
 
                     this.Process(
-                            () => this.JobEnd(target, description, judgeResults),
+                            () => this.JobEnd(target, description, judgeResults, wafers),
                             "Ending job " + lotId + "…",
                             () => this.AfterJobAction(lotId));
                     break;

@@ -29,8 +29,8 @@ namespace Modern.Lab.Hosting.Schema
         public WaferEntity()
         {
             this.KeyFields = Fields(this.WfId);
-            // 웨이퍼 팝업 전용 칸 — 같은 응답(GetLotUnitList)을 쓰는 다른 표(Lot Management · Lot History · Lab Monitor 상세 ·
-            // Job Prep 확인 창)에는 보이지 않게 한 번에 뺀다. FINGER_ID 는 선언하지 않아 지금처럼 보인다.
+            // 웨이퍼 팝업 전용 칸 — 같은 응답(GetLotWaferList)을 쓰는 다른 표(Lot Management · Lot History · Lab Monitor 상세 ·
+            // Job 확인 창)에는 보이지 않게 한 번에 뺀다. FINGER_ID 는 선언하지 않아 지금처럼 보인다.
             this.ExcludeFields = Fields(this.JobTgtYn, this.FingerPosition, this.SampleNm, this.RecipeNm, this.RemakeType);
             this.ComboDisplayFields = Fields(this.WfId);
             this.ValueField = this.WfId;

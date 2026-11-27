@@ -9,7 +9,7 @@ namespace Modern.Lab.Samples
         // WF_ID
         private DataTable GetWafers(DataRow lot)
         {
-            return this.RequestFields("GetLotUnitList",
+            return this.RequestFields("GetLotWaferList",
                     "LOT_ID", Schemas.LotPriority.LotId.Text(lot)).Table;
         }
 
