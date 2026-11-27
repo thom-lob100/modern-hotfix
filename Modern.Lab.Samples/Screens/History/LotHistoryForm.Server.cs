@@ -7,8 +7,6 @@ namespace Modern.Lab.Samples
 {
     public partial class LotHistoryForm
     {
-        // LOT_ID
-        // PARENT_LOT_ID
         private DataTable GetLotTree(string keyword)
         {
             StringBuilder request = new StringBuilder();
@@ -17,7 +15,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString()).Table;
         }
 
-        // LOT_ID
         private DataTable GetLotIdCandidates(string keyword)
         {
             StringBuilder request = new StringBuilder();
@@ -34,8 +31,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString()).Table;
         }
 
-        // WF_ID
-        // SLOT_NO
         private DataTable GetWafers(string lotId)
         {
             StringBuilder request = new StringBuilder();

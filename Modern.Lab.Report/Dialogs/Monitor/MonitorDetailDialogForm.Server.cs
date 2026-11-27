@@ -5,7 +5,6 @@ namespace Modern.Lab.Report
 {
     public partial class MonitorDetailDialogForm
     {
-        // EVENT_TM
         private DataTable GetLotHistory(string lotId)
         {
             StringBuilder request = new StringBuilder();
@@ -14,8 +13,6 @@ namespace Modern.Lab.Report
             return this.Request(request.ToString()).Table;
         }
 
-        // WF_ID
-        // SLOT_NO
         private DataTable GetWafers(string lotId)
         {
             StringBuilder request = new StringBuilder();

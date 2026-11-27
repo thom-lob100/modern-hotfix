@@ -5,7 +5,6 @@ namespace Modern.Lab.Samples
 {
     public partial class EquipmentJobDialogForm
     {
-        // WF_ID
         private DataTable GetWafers(DataRow source)
         {
             return this.RequestFields("GetLotWaferList",

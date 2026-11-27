@@ -7,21 +7,11 @@ namespace Modern.Lab.Samples
 {
     public partial class LotManagementForm
     {
-        // TYP_VAL
         private DataTable GetLotTypes()
         {
             return this.RequestFields("GetLotTypeList").Table;
         }
 
-        // LOT_ID
-        // OPER_ID
-        // LOT_STAT_TYP
-        // MES_PROC_STAT_CD
-        // LOT_HOLD_STAT_CD
-        // LOT_PROC_STAT_CD
-        // LOC_NM
-        // EQP_ID
-        // LAST_EVENT_CD
         private DataTable GetLots(RequestParameters parameters)
         {
             return this.RequestFields("GetLotList",
@@ -32,8 +22,6 @@ namespace Modern.Lab.Samples
                     "REQ_SERIAL_NO", parameters.Value(Schemas.Lot.ReqSerialNo)).Table;
         }
 
-        // LOT_ID
-        // REQ_SERIAL_NO
         private DataTable GetLotCandidates(RequestParameters parameters)
         {
             return this.RequestFields("GetLotCandidates",
@@ -42,8 +30,6 @@ namespace Modern.Lab.Samples
                     "CRT_TO_DT", parameters.Value(Schemas.Criteria.CrtToDt)).Table;
         }
 
-        // WF_ID
-        // SLOT_NO
         private DataTable GetWafers(DataRow lot)
         {
             return this.RequestFields("GetLotWaferList",
@@ -56,9 +42,6 @@ namespace Modern.Lab.Samples
                     "LOT_ID", Schemas.Lot.LotId.Text(lot)).Table;
         }
 
-        // DURABLE_ID
-        // STUB_LOT_QTY
-        // LCC_LOT_QTY
         private DataTable GetTrays()
         {
             return this.RequestFields("GetDurableList",

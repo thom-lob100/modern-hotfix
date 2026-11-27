@@ -10,26 +10,12 @@ namespace Modern.Lab.Samples
 {
     public partial class CarrierEditForm
     {
-        // DURABLE_ID
-        // LOT_QTY
-        // CAPA
-        // FOUP_LOT_QTY
-        // FOUP_CAPA
-        // STUB_LOT_QTY
-        // STUB_CAPA
-        // LCC_LOT_QTY
-        // LCC_CAPA
         private DataTable GetDurables(RequestParameters parameters)
         {
             return this.RequestFields("GetDurableList",
                     "DURABLE_TYP", parameters.Value(Schemas.Durable.DurableTyp)).Table;
         }
 
-        // SUB_PROD_TYP
-        // SLOT_NO
-        // WF_ID
-        // LOT_ID
-        // FINGER_ID
         private DataTable GetDurableWafers(RequestParameters parameters)
         {
             return this.RequestFields("GetDurableSlotList",

@@ -11,7 +11,6 @@ namespace Modern.Lab.Samples
 {
     public partial class LotEquipmentForm
     {
-        // EQP_GRP_ID
         private DataTable GetEquipmentGroups()
         {
             StringBuilder request = new StringBuilder();
@@ -19,12 +18,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString()).Table;
         }
 
-        // EQP_ID
-        // COMM_STAT_TYP
-        // MES_EQP_STAT_CD
-        // MES_STAT_TYP
-        // EQP_TYP
-        // DET_EQP_TYP
         private DataTable GetEquipmentPriorities(DataRow lot)
         {
             string eqpGrpId = TableHelper.CellText(lot, "EQP_GRP_ID").Trim();
@@ -47,7 +40,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString()).Table;
         }
 
-        // PORT_NM
         private DataTable GetPortPriorities(string eqpId, DataRow lot)
         {
             string lotId = TableHelper.CellText(lot, "LOT_ID").Trim();
@@ -71,8 +63,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString()).Table;
         }
 
-        // EQP_ID
-        // MES_EQP_STAT_CD
         private DataTable GetChildEquipmentPriorities(string eqpId, DataRow lot)
         {
             string lotId = TableHelper.CellText(lot, "LOT_ID").Trim();
@@ -86,12 +76,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString()).Table;
         }
 
-        // LOT_ID
-        // LAST_EVENT_CD
-        // LOT_PROC_STAT_CD
-        // MES_PROC_STAT_CD
-        // LOT_HOLD_STAT_CD
-        // LOT_STAT_TYP
         private DataTable GetLotPriorities(string eqpGrpId, string eqpId, string lotId)
         {
             StringBuilder request = new StringBuilder();
@@ -111,9 +95,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString()).Table;
         }
 
-        // DURABLE_ID
-        // MES_STAT_TYP
-        // CLEAN_TYP
         private DataTable GetDurablePriorities(string eqpId, string goalPortNm, DataRow lot)
         {
             string lotId = TableHelper.CellText(lot, "LOT_ID").Trim();
@@ -549,7 +530,6 @@ namespace Modern.Lab.Samples
             return this.Request(request.ToString());
         }
 
-        // REQ_SERIAL_NO
         private DataTable GetRequests(string reqSerialNo)
         {
             StringBuilder request = new StringBuilder();

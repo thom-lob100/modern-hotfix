@@ -19,16 +19,6 @@ namespace Modern.Lab.Samples
 {
     public partial class LogisticsRequestForm
     {
-        // LOT_ID
-        // SEND_YN
-        // SEND_TM
-        // RECV_YN
-        // RECV_TM
-        // PROC_YN
-        // REQ_SERIAL_NO
-        // LOT_REQ_SERIAL_NO
-        // SUB_PROD_TYP
-        // REQ_TM
         private DataTable GetLogistics(RequestParameters parameters)
         {
             return this.RequestFields("/api/pending/board",

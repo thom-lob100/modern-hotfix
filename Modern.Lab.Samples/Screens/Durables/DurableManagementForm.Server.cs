@@ -7,21 +7,16 @@ namespace Modern.Lab.Samples
 {
     public partial class DurableManagementForm
     {
-        // TYP_VAL
         private DataTable GetDurableTypes()
         {
             return this.RequestFields("GetDurableTypeList").Table;
         }
 
-        // TYP_VAL
         private DataTable GetSendFacilities()
         {
             return this.RequestFields("GetSendFacList").Table;
         }
 
-        // DURABLE_ID
-        // LOT_ID
-        // REQ_SERIAL_NO
         private DataTable GetDurableCandidates(RequestParameters parameters)
         {
             return this.RequestFields("GetDurableCandidates",
@@ -29,27 +24,6 @@ namespace Modern.Lab.Samples
                     "FR_FAB_ID", parameters.Value(Schemas.Durable.FrFabId)).Table;
         }
 
-        // DURABLE_ID
-        // LOT_QTY
-        // CAPA
-        // FOUP_LOT_QTY
-        // FOUP_CAPA
-        // STUB_LOT_QTY
-        // STUB_CAPA
-        // LCC_LOT_QTY
-        // LCC_CAPA
-        // LAST_EVENT_CD
-        // EQP_ID
-        // PORT_NM
-        // TRANS_MOVE_STAT_CD
-        // TRANS_LAST_EVENT_DESC
-        // MCS_ITG_YN
-        // COMM_STAT_TYP
-        // EQP_MES_STAT_TYP
-        // ACSS_TYP
-        // PORT_STAT_NM
-        // VIRT_PORT_YN
-        // TRANS_YN
         private DataTable GetDurables(RequestParameters parameters)
         {
             return this.RequestFields("GetDurableList",
@@ -60,9 +34,6 @@ namespace Modern.Lab.Samples
                     "REQ_SERIAL_NO", parameters.Value(Schemas.Lot.ReqSerialNo)).Table;
         }
 
-        // SUB_PROD_TYP
-        // SLOT_NO
-        // FINGER_ID
         private DataTable GetDurableSlots(DataRow durable)
         {
             return this.RequestFields("GetDurableSlotList",
@@ -70,8 +41,6 @@ namespace Modern.Lab.Samples
                     "SUB_PROD_TYP", string.Empty).Table;
         }
 
-        // SUB_PROD_TYP
-        // SLOT_NO
         private DataTable GetDurableWafers(DataRow durable)
         {
             return this.RequestFields("GetDurableSlotList",
@@ -79,8 +48,6 @@ namespace Modern.Lab.Samples
                     "SUB_PROD_TYP", "Wafer").Table;
         }
 
-        // SUB_PROD_TYP
-        // SLOT_NO
         private DataTable GetDurableChips(DataRow durable)
         {
             return this.RequestFields("GetDurableSlotList",
@@ -88,9 +55,6 @@ namespace Modern.Lab.Samples
                     "SUB_PROD_TYP", "Chip").Table;
         }
 
-        // SUB_PROD_TYP
-        // SLOT_NO
-        // FINGER_ID
         private DataTable GetDurableLamellas(DataRow durable)
         {
             return this.RequestFields("GetDurableSlotList",
@@ -118,8 +82,6 @@ namespace Modern.Lab.Samples
                     "SUB_PROD_TYP", "Lamella").Table;
         }
 
-        // SUB_CATG_CD
-        // DURABLE_TYP
         private DataTable GetSubCategories()
         {
             return this.RequestFields("GetDurableCategoryList").Table;
