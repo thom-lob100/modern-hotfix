@@ -2038,12 +2038,16 @@ namespace Modern.Lab.Samples
         {
             RequestParameters parameters = CarrierEditPresenter.PlanParameters(plan, description);
 
+            bool tray = durableTyp == Schemas.Durable.DurableTyp.Tray.Value;
+
             if (this.IsAlign)
             {
-                return this.AlignDurableWafers(source, parameters);
+                return tray
+                        ? this.AlignDurableChipLamellas(source, parameters)
+                        : this.AlignDurableWafers(source, parameters);
             }
 
-            return durableTyp == Schemas.Durable.DurableTyp.Tray.Value
+            return tray
                     ? this.MoveDurableChipLamellas(source, target, parameters)
                     : this.MoveDurableWafers(source, target, parameters);
         }

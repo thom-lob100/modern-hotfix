@@ -74,6 +74,13 @@ namespace Modern.Lab.Samples
                     "WAFER_IDS", parameters.Value(Schemas.Criteria.WfIds),
                     "SOURCE_SLOT_NOS", parameters.Value(Schemas.Criteria.SlotNos),
                     "TARGET_SLOT_NOS", parameters.Value(Schemas.Criteria.TargetSlotNos),
+                    "DESCRIPTION", parameters.Value(Schemas.Criteria.Description));
+        }
+
+        private DataActionResult AlignDurableChipLamellas(DataRow durable, RequestParameters parameters)
+        {
+            return this.RequestFields("AlignDurable",
+                    "DURABLE_ID", Schemas.Durable.DurableId.Text(durable),
                     "CHIP_IDS", parameters.Value(Schemas.Criteria.ChipIds),
                     "SOURCE_STUB_SLOT_NOS", parameters.Value(Schemas.Criteria.StubSlotNos),
                     "TARGET_STUB_SLOT_NOS", parameters.Value(Schemas.Criteria.TargetStubSlotNos),
