@@ -9,12 +9,16 @@ using Modern.Lab.Hosting;
 using Modern.Lab.Samples.Services;
 using Modern.Lab.Hosting.Schema;
 using Modern.Lab.WinForms.Controls.Display;
+using Modern.Lab.WinForms.Controls.Hosting;
 
 namespace Modern.Lab.Samples
 {
     public partial class EquipmentJobDialogForm : ModernFormBase
     {
         private const string waferChannel = "jobWafers";
+        private const int summaryRowHeight = 42;
+        private const int listRowHeight = 54;
+        private static readonly char[] lineBreaks = { '\r', '\n', '\v', '\f', '\u0085', '\u2028', '\u2029' };
         private readonly EquipmentJobDialogOptions options;
         private readonly List<WaferRailEntry> waferEntries = new List<WaferRailEntry>();
         private readonly List<string> waferIds = new List<string>();
@@ -50,9 +54,17 @@ namespace Modern.Lab.Samples
 
         protected override void OnLoad(EventArgs e)
         {
-            if (this.SelectWafers && !IsDesignTime() && !this.DesignMode)
+            if (this.options != null && !IsDesignTime() && !this.DesignMode)
             {
-                this.ClientSize = new System.Drawing.Size(this.ClientSize.Width, this.ClientSize.Height * 6 / 5);
+                this.FitSummaryCard();
+
+                if (this.SelectWafers)
+                {
+                    this.ClientSize = new System.Drawing.Size(this.ClientSize.Width, this.ClientSize.Height * 6 / 5);
+                    this.MinimumSize = new System.Drawing.Size(
+                            SystemInformation.MinimumWindowSize.Width,
+                            this.SizeFromClientSize(new System.Drawing.Size(this.ClientSize.Width, this.MinimumClientHeight())).Height);
+                }
             }
 
             base.OnLoad(e);
@@ -69,9 +81,10 @@ namespace Modern.Lab.Samples
             this.btnOk.Text = this.options.OkText ?? this.btnOk.Text;
             this.btnOk.TopLabel = this.options.OkTopLabel ?? string.Empty;
             this.sourceCard.Text = this.options.SourceCaption ?? this.Text;
-            this.fieldSource.DefineFields(this.options.SourceFields ?? DefaultSourceFields());
+            ModernFieldDefinition[] summaryFields = this.options.SourceFields ?? DefaultSourceFields();
+            this.fieldSource.DefineFields(summaryFields);
             this.fieldSource.SetRow(this.options.Source);
-            this.txtRemark.Text = this.options.DefaultDescription ?? string.Empty;
+            this.txtRemark.Text = SingleLine(this.options.DefaultDescription);
 
             if (!this.SelectWafers)
             {
@@ -80,6 +93,14 @@ namespace Modern.Lab.Samples
                 this.ClientSize = new System.Drawing.Size(this.ClientSize.Width,
                         this.sourceCard.Height + this.inputPanel.Height + this.buttonPanel.Height + this.Padding.Vertical);
                 return;
+            }
+
+            if (this.AutoScroll)
+            {
+                this.AutoScrollMinSize = new System.Drawing.Size(
+                        this.AutoScrollMinSize.Width, this.MinimumClientHeight() - this.buttonPanel.Height);
+                this.fieldSource.TabStop = true;
+                this.fieldSource.Enter += this.OnSummaryEnter;
             }
 
             this.lblScope.Text = "Loading the list…";
@@ -100,6 +121,33 @@ namespace Modern.Lab.Samples
             }
 
             this.BindWafers(outcome.Value);
+        }
+
+        private void FitSummaryCard()
+        {
+            ModernFieldDefinition[] summaryFields = this.options.SourceFields ?? DefaultSourceFields();
+            int columns = Math.Max(1, this.fieldSource.Columns);
+            int rows = (summaryFields.Length + columns - 1) / columns;
+            int wanted = rows * ScreenDpi.Scale(this, summaryRowHeight) + this.sourceCard.Padding.Vertical;
+            this.sourceCard.Height = Math.Max(this.sourceCard.Height, wanted);
+        }
+
+        private int MinimumClientHeight()
+        {
+            int oneListRow = this.waferCard.Padding.Vertical + this.chkAll.Height + ScreenDpi.Scale(this, listRowHeight);
+            return this.Padding.Vertical + this.sourceCard.Height + this.inputPanel.Height + oneListRow + this.buttonPanel.Height;
+        }
+
+        private static string SingleLine(string text)
+        {
+            string line = (text ?? string.Empty).Replace("\r\n", " ");
+
+            foreach (char lineBreak in lineBreaks)
+            {
+                line = line.Replace(lineBreak, ' ');
+            }
+
+            return line;
         }
 
         internal static ModernFieldDefinition[] DefaultSourceFields()
@@ -325,7 +373,7 @@ namespace Modern.Lab.Samples
                 this.WfIds = ids.Count == total ? string.Empty : string.Join(",", ids.ToArray());
             }
 
-            this.Description = this.txtRemark.Text.Trim();
+            this.Description = SingleLine(this.txtRemark.Text).Trim();
             this.DialogResult = DialogResult.OK;
             this.Close();
         }
@@ -334,6 +382,11 @@ namespace Modern.Lab.Samples
         {
             this.DialogResult = DialogResult.Cancel;
             this.Close();
+        }
+
+        private void OnSummaryEnter(object sender, EventArgs e)
+        {
+            this.AutoScrollPosition = System.Drawing.Point.Empty;
         }
 
         private void OnFormClosed(object sender, FormClosedEventArgs e)

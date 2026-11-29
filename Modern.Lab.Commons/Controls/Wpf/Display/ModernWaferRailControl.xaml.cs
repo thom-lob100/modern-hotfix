@@ -35,6 +35,10 @@ namespace Modern.Lab.Controls.Wpf.Display
     /// 누르면 그 줄의 <see cref="WaferRailEntry.Checked"/> 가 바뀌고 <see cref="CheckedChanged"/> 가 한 번 난다. 이때는 State 대신
     /// Checked 로 그린다 — 체크 = Target 모양(TargetText), 미체크 = Excluded 모양, 회전 없음. 상태 글자 칸은 처음부터 잡아 체크가
     /// 바뀌어도 칸 폭이 움직이지 않고, 다시 그려도 스크롤 위치 · 포커스 줄이 그대로다. 끄면(기본) 지금처럼 보기 전용이다.
+    ///
+    /// 줄마다의 상태 글자(<see cref="WaferRailEntry.StateText"/>, 2026-11-29 — Job 확인 창의 의뢰 번호): 값이 있는 줄은 상태 글자 자리에
+    /// 공통 문구(TargetText · RunningText) 대신 그 값을, 줄의 상태 · 체크와 무관하게 같은 색 · 크기로 보인다(옅은 줄은 다른 글자처럼
+    /// 옅게). 칸 폭은 공통 문구와 줄마다의 값 가운데 가장 넓은 것에 맞추고 상한 · 말줄임 · 풍선은 같다.
     /// </summary>
     public partial class ModernWaferRailControl : UserControl
     {
@@ -110,8 +114,14 @@ namespace Modern.Lab.Controls.Wpf.Display
         private const double ringArcRatio = 0.28d;
         private const double ringSeconds = 1.1d;
         private const double toolTipMaxWidth = 360d;
+        private const double numberSideGap = 1d;
+        private const string numberDigits = "0123456789";
 
         private readonly List<WaferRailEntry> entries = new List<WaferRailEntry>();
+        private readonly Dictionary<string, Rect> numberInks = new Dictionary<string, Rect>();
+        private FontFamily numberInkFamily;
+        private double numberInkFontSize;
+        private double numberInkPixelsPerDip;
         private readonly List<Shape> rings = new List<Shape>();
         private readonly List<Grid> rowGrids = new List<Grid>();
         private readonly List<FrameworkElement> bodies = new List<FrameworkElement>();
@@ -260,6 +270,29 @@ namespace Modern.Lab.Controls.Wpf.Display
             this.StopRings();
         }
 
+        // 글꼴이 바뀌면 다시 그린다 — 노드 안 번호의 자리와 가로 배율(CenterNumber)은 줄을 만들 때의 글꼴로 정해져, 그대로 두면 새
+        // 글꼴의 숫자가 옛 자리에 놓여 노드 밖으로 잘릴 수 있다. 스크롤 위치는 지킨다.
+        protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
+        {
+            base.OnPropertyChanged(e);
+
+            if (e.Property == FontFamilyProperty && this.RowHost != null)
+            {
+                this.RebuildKeepingOffset();
+            }
+        }
+
+        // 화면 배율(DPI)이 바뀌어도 같은 이유로 다시 그린다 — 번호 잉크와 테두리 반올림이 배율을 따른다.
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+
+            if (this.RowHost != null)
+            {
+                this.RebuildKeepingOffset();
+            }
+        }
+
         private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             this.UpdateRings();
@@ -283,11 +316,13 @@ namespace Modern.Lab.Controls.Wpf.Display
 
             RailColumns columns = RailColumns.Of(this.entries, this.CheckOnClick);
             double rowHeight = columns.Side || columns.SecondLine ? rowHeightTwoLines : rowHeightOneLine;
-            double stateColumnWidth = columns.State ? this.StateColumnWidth() : 0d;
+            double[] ownStateWidths = this.OwnStateWidths(columns);
+            double stateColumnWidth = columns.State ? this.StateColumnWidth(ownStateWidths) : 0d;
 
             for (int index = 0; index < this.entries.Count; index++)
             {
-                this.RowHost.Children.Add(this.BuildRow(this.entries[index], index, rowHeight, columns, stateColumnWidth));
+                this.RowHost.Children.Add(this.BuildRow(
+                        this.entries[index], index, rowHeight, columns, stateColumnWidth, ownStateWidths[index]));
             }
 
             this.FitBodyWidth();
@@ -316,7 +351,8 @@ namespace Modern.Lab.Controls.Wpf.Display
         }
 
         private FrameworkElement BuildRow(
-                WaferRailEntry entry, int index, double rowHeight, RailColumns columns, double stateColumnWidth)
+                WaferRailEntry entry, int index, double rowHeight, RailColumns columns, double stateColumnWidth,
+                double ownStateWidth)
         {
             bool first = index == 0;
             bool last = index == this.entries.Count - 1;
@@ -413,9 +449,13 @@ namespace Modern.Lab.Controls.Wpf.Display
                 grid.Children.Add(tag);
             }
 
-            if (columns.State && lit)
+            // 줄마다의 상태 글자(StateText)가 있으면 공통 문구 대신, 켜진 줄이 아니어도 그린다 — 옅은 줄에서는 아래에서 다른 글자처럼 옅어진다.
+            bool ownState = !string.IsNullOrEmpty(entry.StateText);
+
+            if (columns.State && (ownState || lit))
             {
-                string stateText = running ? this.RunningText : this.TargetText;
+                string stateText = ownState ? entry.StateText : running ? this.RunningText : this.TargetText;
+                double stateTextWidth = ownState ? ownStateWidth : this.StateTextWidth(stateText);
                 TextBlock state = new TextBlock();
                 state.Text = stateText;
                 state.FontSize = this.Number("Font.Size.Label");
@@ -424,7 +464,7 @@ namespace Modern.Lab.Controls.Wpf.Display
                 state.TextTrimming = TextTrimming.CharacterEllipsis;
                 state.SetResourceReference(TextBlock.ForegroundProperty, "Brush.Accent");
 
-                if (this.StateTextWidth(stateText) + this.Number("Space.Sm") > stateColumnWidth)
+                if (stateTextWidth + this.Number("Space.Sm") > stateColumnWidth)
                 {
                     state.ToolTip = stateText;
                 }
@@ -501,7 +541,7 @@ namespace Modern.Lab.Controls.Wpf.Display
             number.HorizontalAlignment = HorizontalAlignment.Center;
             number.VerticalAlignment = VerticalAlignment.Center;
             number.SetResourceReference(TextBlock.ForegroundProperty, lit ? "Brush.OnAccent" : "Brush.TextSecondary");
-            ApplyWidthRatio(number);
+            this.CenterNumber(number, width, height);
             node.Child = number;
 
             if (!running)
@@ -539,6 +579,85 @@ namespace Modern.Lab.Controls.Wpf.Display
             holder.Children.Add(ring);
             holder.Children.Add(node);
             return holder;
+        }
+
+        // 노드 안 번호를 글자 모양(잉크) 기준으로 가운데에 놓는다 — 줄 상자의 가운데를 맞추면 숫자가 오른쪽 · 아래로 1px 쏠려 보인다
+        // (줄 상자 안에서 숫자 잉크가 아래에 있고 좌우 여백이 다르며, 남는 폭이 홀수면 반올림이 한쪽으로 간다 — 2026-11-29 사용자
+        // "라멜라나 원 안의 숫자가 정 가운데가 아닌 듯 보여"). 노드 안쪽(테두리를 뺀 자리)의 왼쪽 위에서 잉크까지의 거리를 여백으로
+        // 주어 잉크 상자가 안쪽 한가운데에 오게 한다(화면 픽셀에 맞춰지므로 남는 폭 · 높이가 홀수면 반 픽셀까지 어긋난다). 잉크가
+        // 안쪽보다 넓으면(큰 장평 · 세 자리 번호) 그 번호만 안쪽 폭에 맞게 가로로 줄인다. 번호가 비었거나 공백이면 재지 않고 지금처럼
+        // 줄 상자 가운데에 둔다.
+        private void CenterNumber(TextBlock number, double width, double height)
+        {
+            Rect ink = this.NumberInk(number.Text, number.FontSize);
+
+            if (ink.IsEmpty || ink.Width <= 0d || ink.Height <= 0d)
+            {
+                ApplyWidthRatio(number);
+                return;
+            }
+
+            // 배치 반올림이 켜진 Border 는 테두리 두께를 화면 픽셀로 맞춘다(1.5 → 100% 에서 2) — 같은 식으로 안쪽 크기를 구한다.
+            double scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+            double border = Math.Round(nodeBorderThickness * scale) / scale;
+            double innerWidth = width - border * 2d;
+            double innerHeight = height - border * 2d;
+            ScaleTransform inherited = FontWidthScaling.GetTextWidthTransform(this) as ScaleTransform;
+            double ratio = inherited == null ? 1d : inherited.ScaleX;
+            double room = innerWidth - numberSideGap * 2d;
+
+            if (room > 0d && ink.Width * ratio > room)
+            {
+                ratio = room / ink.Width;
+                number.LayoutTransform = new ScaleTransform(ratio, 1d);
+            }
+            else
+            {
+                ApplyWidthRatio(number);
+            }
+
+            // 세로는 번호마다가 아니라 숫자 전체(0~9)의 잉크 높이로 맞춘다 — 번호마다 재면 둥근 숫자(0 · 8)와 평평한 숫자(1 · 2)의
+            // 잉크 높이가 조금 달라 줄마다 숫자가 한 픽셀씩 오르내린다. 가로는 그 번호의 잉크로 맞춘다.
+            Rect digits = this.NumberInk(numberDigits, number.FontSize);
+            double top = (innerHeight - digits.Height) / 2d - digits.Y;
+            number.HorizontalAlignment = HorizontalAlignment.Left;
+            number.VerticalAlignment = VerticalAlignment.Top;
+            number.Margin = new Thickness((innerWidth - ink.Width * ratio) / 2d - ink.X * ratio, top, 0d, 0d);
+        }
+
+        // 번호 글자의 잉크 상자(장평 적용 전, 줄 상자의 왼쪽 위 기준) — 번호 글자별로 한 번만 재어 둔다(체크를 바꿀 때마다 줄 수만큼
+        // 다시 재지 않게). 글꼴 · 글자 크기 · DPI 가 달라지면 비우고 다시 잰다. 장평은 쓰는 자리에서 곱한다.
+        private Rect NumberInk(string text, double fontSize)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return Rect.Empty;
+            }
+
+            double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+
+            if (!object.Equals(this.numberInkFamily, this.FontFamily) || this.numberInkFontSize != fontSize
+                    || this.numberInkPixelsPerDip != pixelsPerDip)
+            {
+                this.numberInks.Clear();
+                this.numberInkFamily = this.FontFamily;
+                this.numberInkFontSize = fontSize;
+                this.numberInkPixelsPerDip = pixelsPerDip;
+            }
+
+            Rect ink;
+
+            if (!this.numberInks.TryGetValue(text, out ink))
+            {
+                Typeface typeface = new Typeface(this.FontFamily, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+                FormattedText formatted = new FormattedText(
+                        text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, fontSize, Brushes.Black, pixelsPerDip);
+                Geometry geometry = formatted.BuildGeometry(new Point(0d, 0d));
+                ink = geometry == null ? Rect.Empty : geometry.Bounds;
+                this.numberInks[text] = ink;
+            }
+
+            return ink;
         }
 
         // 노드 옆 칸 — 위 글자(굵게) · 아래 글자(작게). 같은 폭이라 줄마다 세로로 가지런하다.
@@ -690,15 +809,40 @@ namespace Modern.Lab.Controls.Wpf.Display
             return box;
         }
 
-        // 상태 글자 칸 폭 — 두 문구(TargetText · RunningText)를 지금 글꼴 · 장평으로 재어 넓은 쪽에 맞추되 stateMaxWidth 를 넘지 않는다.
-        // 상한을 넘는 문구는 칸 안에서 끝이 말줄임되고 풍선 글자로 전체가 보인다 — 문구 하나가 본문(Id · Recipe) 폭을 빼앗지 않게.
-        // 문구나 장평이 바뀌면 다시 잰다. 체크 모드는 돌지 않으므로 TargetText 만 잰다.
-        private double StateColumnWidth()
+        // 상태 글자 칸 폭 — 두 문구(TargetText · RunningText)와 줄마다의 값(StateText)을 지금 글꼴 · 장평으로 재어 가장 넓은 쪽에 맞추되
+        // stateMaxWidth 를 넘지 않는다. 상한을 넘는 문구는 칸 안에서 끝이 말줄임되고 풍선 글자로 전체가 보인다 — 문구 하나가
+        // 본문(Id · Recipe) 폭을 빼앗지 않게. 문구나 장평이 바뀌면 다시 잰다. 체크 모드는 돌지 않으므로 TargetText 만 잰다.
+        private double StateColumnWidth(double[] ownStateWidths)
         {
             double widest = this.CheckOnClick
                     ? this.StateTextWidth(this.TargetText)
                     : Math.Max(this.StateTextWidth(this.TargetText), this.StateTextWidth(this.RunningText));
+
+            foreach (double width in ownStateWidths)
+            {
+                widest = Math.Max(widest, width);
+            }
+
             return Math.Min(widest + this.Number("Space.Sm"), stateMaxWidth);
+        }
+
+        // 줄마다의 상태 글자(StateText) 폭 — 값이 없는 줄은 0 이다. 다시 그릴 때 줄마다 한 번만 재어 칸 폭과 그 줄의 말줄임 풍선 판정에
+        // 함께 쓴다. 그런 줄이 하나도 없으면 재지 않는다.
+        private double[] OwnStateWidths(RailColumns columns)
+        {
+            double[] widths = new double[this.entries.Count];
+
+            if (!columns.OwnState)
+            {
+                return widths;
+            }
+
+            for (int index = 0; index < this.entries.Count; index++)
+            {
+                widths[index] = this.StateTextWidth(this.entries[index].StateText);
+            }
+
+            return widths;
         }
 
         // 상태 문구 하나가 그려질 폭(장평 반영).
@@ -1004,7 +1148,7 @@ namespace Modern.Lab.Controls.Wpf.Display
         }
 
         // 목록 전체에서 칸을 둘지 — 한 줄이라도 값이 있으면 모든 줄에 그 칸 폭을 둔다. 체크 모드는 상태 글자 칸을 늘 둔다
-        // (체크 0개로 시작해도 체크하면 그 자리에 글자가 나오게).
+        // (체크 0개로 시작해도 체크하면 그 자리에 글자가 나오게). 줄마다의 상태 글자(StateText)가 한 줄이라도 있으면 그 칸을 둔다.
         private sealed class RailColumns
         {
             internal bool Side { get; private set; }
@@ -1017,6 +1161,8 @@ namespace Modern.Lab.Controls.Wpf.Display
 
             internal bool State { get; private set; }
 
+            internal bool OwnState { get; private set; }
+
             internal static RailColumns Of(IEnumerable<WaferRailEntry> rows, bool checkMode)
             {
                 RailColumns columns = new RailColumns();
@@ -1028,7 +1174,8 @@ namespace Modern.Lab.Controls.Wpf.Display
                     columns.SecondLine = columns.SecondLine || !string.IsNullOrEmpty(row.Code) || !string.IsNullOrEmpty(row.Text);
                     columns.Code = columns.Code || !string.IsNullOrEmpty(row.Code);
                     columns.Tag = columns.Tag || !string.IsNullOrEmpty(row.Tag);
-                    columns.State = columns.State || IsLit(row.State);
+                    columns.OwnState = columns.OwnState || !string.IsNullOrEmpty(row.StateText);
+                    columns.State = columns.State || IsLit(row.State) || columns.OwnState;
                 }
 
                 return columns;

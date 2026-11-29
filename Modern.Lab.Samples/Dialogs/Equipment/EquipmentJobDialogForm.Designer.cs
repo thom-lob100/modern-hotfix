@@ -141,7 +141,7 @@ namespace Modern.Lab.Samples
             this.railWafers.Name = "railWafers";
             this.railWafers.Size = new System.Drawing.Size(664, 260);
             this.railWafers.TabIndex = 1;
-            this.railWafers.TargetText = "Selected";
+            this.railWafers.TargetText = "";
             this.railWafers.CheckedChanged += new System.EventHandler(this.OnWaferCheckedChanged);
             this.railWafers.Child = null;
             //

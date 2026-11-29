@@ -11,11 +11,13 @@ namespace Modern.Lab.Samples
     public partial class EquipmentJobDialogForm
     {
         // Job 확인 창 목록의 한 줄 — Lot Id 팝업과 같은 레일 줄(LotWaferDialogForm.RailEntry: 슬롯 · Id · Sample · Recipe ·
-        // Remake, Lamella 는 Finger)이다. 레일에 자리가 없는 나머지 응답 칸은 예전 표가 보이던 그대로(응답 순서, 엔티티의 숨김 칸과
-        // 색 보조 칸 제외) 줄 풍선에 "캡션: 값" 으로 더한다(값이 있을 때만). 모두 체크 = Lot 전체(WfIds 빈 값), 일부 체크 = 고른 WF_ID 만.
+        // Remake, Lamella 는 Finger)에, 줄 오른쪽 상태 글자 자리의 REQ_SUBSERIAL_NO(예: 222222-333)를 더한다 — 체크하지 않은 줄에도
+        // 보인다. 레일에 자리가 없는 나머지 응답 칸은 예전 표가 보이던 그대로(응답 순서, 엔티티의 숨김 칸과 색 보조 칸 제외) 줄 풍선에
+        // "캡션: 값" 으로 더한다(값이 있을 때만). 모두 체크 = Lot 전체(WfIds 빈 값), 일부 체크 = 고른 WF_ID 만.
         private static WaferRailEntry WaferEntry(DataRow row, bool lamella)
         {
             WaferRailEntry entry = LotWaferDialogForm.RailEntry(row, lamella);
+            entry.StateText = TableHelper.CellText(row, Schemas.Sample.ReqSubSerialNo.Name).Trim();
 
             foreach (DataColumn column in row.Table.Columns)
             {
@@ -32,6 +34,7 @@ namespace Modern.Lab.Samples
         {
             return SameName(name, Schemas.Wafer.WfId.Name)
                     || SameName(name, Schemas.Wafer.SlotNo.Name)
+                    || SameName(name, Schemas.Sample.ReqSubSerialNo.Name)
                     || (lamella && SameName(name, Schemas.JudgeResult.FingerId.Name));
         }
 

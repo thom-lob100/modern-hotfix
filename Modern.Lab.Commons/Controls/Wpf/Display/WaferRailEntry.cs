@@ -17,6 +17,7 @@ namespace Modern.Lab.Controls.Wpf.Display
             this.SideTop = string.Empty;
             this.SideBottom = string.Empty;
             this.ToolTip = string.Empty;
+            this.StateText = string.Empty;
             this.State = WaferRailState.Plain;
         }
 
@@ -43,6 +44,11 @@ namespace Modern.Lab.Controls.Wpf.Display
 
         /// <summary>줄에 마우스를 올렸을 때의 풍선 글자(선택). 비우면 풍선이 없다.</summary>
         public string ToolTip { get; set; }
+
+        /// <summary>이 줄의 상태 글자(예: 의뢰 번호 "222222-333"). 값이 있으면 상태 글자 자리에 공통 문구(TargetText · RunningText) 대신
+        /// 이 값을, 줄의 상태 · 체크와 무관하게 같은 색 · 크기로 그린다(옅은 줄에서는 다른 글자처럼 옅게). 비우면(기본) 켜진 줄에만
+        /// 공통 문구가 나온다.</summary>
+        public string StateText { get; set; }
 
         /// <summary>표시 상태 — 화면이 정한다. 체크 모드(CheckOnClick)에서는 쓰지 않고 Checked 로 그린다.</summary>
         public WaferRailState State { get; set; }
