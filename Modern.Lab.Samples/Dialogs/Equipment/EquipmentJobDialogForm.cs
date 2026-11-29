@@ -81,9 +81,6 @@ namespace Modern.Lab.Samples
             this.btnOk.Text = this.options.OkText ?? this.btnOk.Text;
             this.btnOk.TopLabel = this.options.OkTopLabel ?? string.Empty;
             this.sourceCard.Text = this.options.SourceCaption ?? this.Text;
-            ModernFieldDefinition[] summaryFields = this.options.SourceFields ?? DefaultSourceFields();
-            this.fieldSource.DefineFields(summaryFields);
-            this.fieldSource.SetRow(this.options.Source);
             this.txtRemark.Text = SingleLine(this.options.DefaultDescription);
 
             if (!this.SelectWafers)
@@ -125,10 +122,9 @@ namespace Modern.Lab.Samples
 
         private void FitSummaryCard()
         {
-            ModernFieldDefinition[] summaryFields = this.options.SourceFields ?? DefaultSourceFields();
-            int columns = Math.Max(1, this.fieldSource.Columns);
-            int rows = (summaryFields.Length + columns - 1) / columns;
-            int wanted = rows * ScreenDpi.Scale(this, summaryRowHeight) + this.sourceCard.Padding.Vertical;
+            this.fieldSource.DefineFields(this.options.SourceFields ?? DefaultSourceFields());
+            this.fieldSource.SetRow(this.options.Source);
+            int wanted = this.fieldSource.RowCount * ScreenDpi.Scale(this, summaryRowHeight) + this.sourceCard.Padding.Vertical;
             this.sourceCard.Height = Math.Max(this.sourceCard.Height, wanted);
         }
 
