@@ -8,6 +8,7 @@ using Modern.Lab.Data;
 using Modern.Lab.Hosting;
 using Modern.Lab.Samples.Services;
 using Modern.Lab.Hosting.Schema;
+using Modern.Lab.Theming;
 using Modern.Lab.WinForms.Controls.Display;
 using Modern.Lab.WinForms.Controls.Hosting;
 
@@ -61,13 +62,31 @@ namespace Modern.Lab.Samples
                 if (this.SelectWafers)
                 {
                     this.ClientSize = new System.Drawing.Size(this.ClientSize.Width, this.ClientSize.Height * 6 / 5);
-                    this.MinimumSize = new System.Drawing.Size(
-                            SystemInformation.MinimumWindowSize.Width,
-                            this.SizeFromClientSize(new System.Drawing.Size(this.ClientSize.Width, this.MinimumClientHeight())).Height);
                 }
+                else
+                {
+                    this.waferCard.Visible = false;
+                    this.lblScope.Visible = false;
+                    this.ClientSize = new System.Drawing.Size(this.ClientSize.Width, this.MinimumClientHeight());
+                }
+
+                this.MinimumSize = new System.Drawing.Size(
+                        SystemInformation.MinimumWindowSize.Width,
+                        this.SizeFromClientSize(new System.Drawing.Size(this.ClientSize.Width, this.MinimumClientHeight())).Height);
             }
 
             base.OnLoad(e);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+
+            if (this.AutoScroll && this.fieldSource.TabStop && !this.closed)
+            {
+                this.fieldSource.Focus();
+                this.AutoScrollPosition = System.Drawing.Point.Empty;
+            }
         }
 
         private async void OnFormLoad(object sender, EventArgs e)
@@ -83,21 +102,20 @@ namespace Modern.Lab.Samples
             this.sourceCard.Text = this.options.SourceCaption ?? this.Text;
             this.txtRemark.Text = SingleLine(this.options.DefaultDescription);
 
-            if (!this.SelectWafers)
-            {
-                this.waferCard.Visible = false;
-                this.lblScope.Visible = false;
-                this.ClientSize = new System.Drawing.Size(this.ClientSize.Width,
-                        this.sourceCard.Height + this.inputPanel.Height + this.buttonPanel.Height + this.Padding.Vertical);
-                return;
-            }
-
             if (this.AutoScroll)
             {
                 this.AutoScrollMinSize = new System.Drawing.Size(
                         this.AutoScrollMinSize.Width, this.MinimumClientHeight() - this.buttonPanel.Height);
                 this.fieldSource.TabStop = true;
                 this.fieldSource.Enter += this.OnSummaryEnter;
+                this.fieldSource.Leave += this.OnSummaryLeave;
+                this.fieldSource.KeyDown += this.OnSummaryKeyDown;
+                this.fieldSource.Paint += this.OnSummaryPaint;
+            }
+
+            if (!this.SelectWafers)
+            {
+                return;
             }
 
             this.lblScope.Text = "Loading the list…";
@@ -130,7 +148,9 @@ namespace Modern.Lab.Samples
 
         private int MinimumClientHeight()
         {
-            int oneListRow = this.waferCard.Padding.Vertical + this.chkAll.Height + ScreenDpi.Scale(this, listRowHeight);
+            int oneListRow = this.SelectWafers
+                    ? this.waferCard.Padding.Vertical + this.chkAll.Height + ScreenDpi.Scale(this, listRowHeight)
+                    : 0;
             return this.Padding.Vertical + this.sourceCard.Height + this.inputPanel.Height + oneListRow + this.buttonPanel.Height;
         }
 
@@ -383,6 +403,51 @@ namespace Modern.Lab.Samples
         private void OnSummaryEnter(object sender, EventArgs e)
         {
             this.AutoScrollPosition = System.Drawing.Point.Empty;
+            this.fieldSource.Invalidate();
+            this.BeginInvoke(new Action(this.ScrollSummaryToTop));
+        }
+
+        private void ScrollSummaryToTop()
+        {
+            if (!this.IsDisposed && this.fieldSource.Focused)
+            {
+                this.AutoScrollPosition = System.Drawing.Point.Empty;
+            }
+        }
+
+        private void OnSummaryLeave(object sender, EventArgs e)
+        {
+            this.fieldSource.Invalidate();
+        }
+
+        private void OnSummaryKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.KeyCode != Keys.PageUp && e.KeyCode != Keys.PageDown)
+            {
+                return;
+            }
+
+            int page = Math.Max(1, this.ClientSize.Height - this.buttonPanel.Height);
+            int top = -this.AutoScrollPosition.Y + (e.KeyCode == Keys.PageDown ? page : -page);
+            this.AutoScrollPosition = new System.Drawing.Point(-this.AutoScrollPosition.X, Math.Max(0, top));
+            e.Handled = true;
+        }
+
+        private void OnSummaryPaint(object sender, PaintEventArgs e)
+        {
+            if (!this.fieldSource.Focused)
+            {
+                return;
+            }
+
+            int thickness = Math.Max(1, ScreenDpi.Scale(this, 2));
+            System.Drawing.Color accent = ModernTokenColors.Get("Brush.Accent", ModernTheme.Accent);
+
+            using (System.Drawing.Pen pen = new System.Drawing.Pen(ModernTokenColors.Get("Brush.FocusBorder", accent), thickness))
+            {
+                pen.Alignment = System.Drawing.Drawing2D.PenAlignment.Inset;
+                e.Graphics.DrawRectangle(pen, 0, 0, this.fieldSource.Width - 1, this.fieldSource.Height - 1);
+            }
         }
 
         private void OnFormClosed(object sender, FormClosedEventArgs e)
