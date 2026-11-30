@@ -46,12 +46,9 @@ namespace Modern.Lab.WinForms.Controls.Selection
         /// <summary>가운데 원 옆 버튼(<see cref="HubButtonGlyph"/>)을 눌렀을 때 발생한다 — 무엇을 할지는 부르는 쪽이 정한다.</summary>
         public event EventHandler HubButtonClick;
 
-        /// <summary>적절한 기본 크기로 컨트롤을 생성한다.</summary>
+        /// <summary>기본 크기(<see cref="DefaultSize"/>)로 컨트롤을 생성한다.</summary>
         public ModernRadialMenu()
         {
-            // 100% 배율에서 고리 셋이 줄지 않고(축척 1) 다 드는 크기다 — 메뉴 패널 창(ModernMenuPanelForm)과 같다.
-            this.Size = new Size(696, 696);
-
             if (this.Wpf != null)
             {
                 this.Wpf.ItemActivate += this.OnWpfItemActivate;
@@ -298,6 +295,15 @@ namespace Modern.Lab.WinForms.Controls.Selection
                 this.hasMenuCenter = true;
                 this.ApplyMenuCenter();
             }
+        }
+
+        /// <summary>
+        /// 기본 크기 — 100% 배율에서 고리 셋이 줄지 않고(축척 1) 다 드는 696×696 이다(메뉴 패널 창과 같다). 생성자가 아니라 여기서 정해
+        /// 디자이너에서 크기를 초기화해도 상위 기본값(200×100)이 아니라 이 값으로 돌아온다.
+        /// </summary>
+        protected override Size DefaultSize
+        {
+            get { return new Size(696, 696); }
         }
 
         /// <summary>마지막으로 연 항목의 키. 아직 열지 않았으면 null.</summary>
