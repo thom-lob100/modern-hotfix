@@ -1136,7 +1136,8 @@ namespace Modern.Lab.Controls.Wpf.Selection
         }
 
         // 한 모양의 폭 · 자리 찾기 — 넓은 폭부터 여유 inset 으로 드는 첫 폭 · 자리면 true 다. keepWords 면 낱말이 쪼개지는 폭에서, requireWhole 이면
-        // 이름이 넘치는 폭에서 멈춘다(그보다 좁은 폭도 같다). tightInset 이 inset 보다 작으면 같은 측정으로 그 여유에 드는 첫(가장 넓은) 폭 · 자리를
+        // 이름이 넘치는 폭에서 멈춘다(그보다 좁은 폭도 같다). requireWhole 이면 멈추기 전에 LabelWidthStep 씩 건너뛴 직전 폭과의 사이를 장치 픽셀
+        // 하나씩 재 본다 — 그 사이에서만 이름이 다 들어가는 폭이 있을 수 있다. tightInset 이 inset 보다 작으면 같은 측정으로 그 여유에 드는 첫(가장 넓은) 폭 · 자리를
         // tightWidth · tightAt 에 남긴다(없으면 tightWidth 는 NaN).
         private static bool TryFitLabel(
                 StackPanel label, LabelText caption, bool keepWords, bool requireWhole, Point center, double radius, double angle,
@@ -1144,6 +1145,7 @@ namespace Modern.Lab.Controls.Wpf.Selection
                 out double width, out Point at, out double tightWidth, out Point tightAt)
         {
             double floor = Math.Min(widest, LabelMinWidth);
+            double previous = double.NaN;
             tightWidth = double.NaN;
             tightAt = new Point();
 
@@ -1151,39 +1153,41 @@ namespace Modern.Lab.Controls.Wpf.Selection
             {
                 width = Math.Floor((Math.Max(width, floor) * pixel) + LayoutEpsilon) / pixel;
 
-                if (caption.Visibility == Visibility.Visible
-                        && ((keepWords && caption.BreaksWord(width)) || (requireWhole && caption.Overflows(width))))
+                if (StopsAt(caption, keepWords, requireWhole, width))
                 {
+                    if (requireWhole && !double.IsNaN(previous))
+                    {
+                        int from = (int)Math.Round(previous * pixel) - 1;
+                        int to = (int)Math.Round(width * pixel) + 1;
+
+                        for (int device = from; device >= to; device--)
+                        {
+                            double between = device / pixel;
+
+                            if (StopsAt(caption, keepWords, requireWhole, between))
+                            {
+                                break;
+                            }
+
+                            if (TryWidth(
+                                    label, between, center, radius, angle, inner, outer, start, sweep, inset, tightInset,
+                                    out at, ref tightWidth, ref tightAt))
+                            {
+                                width = between;
+                                return true;
+                            }
+                        }
+                    }
+
                     at = RadialMenuLayout.PointAt(center, radius, angle);
                     return false;
                 }
 
-                label.Width = width;
-                label.Measure(new Size(width, double.PositiveInfinity));
-
-                foreach (double shift in labelShifts)
+                if (TryWidth(
+                        label, width, center, radius, angle, inner, outer, start, sweep, inset, tightInset,
+                        out at, ref tightWidth, ref tightAt))
                 {
-                    at = RadialMenuLayout.PointAt(center, radius + shift, angle);
-
-                    if (ChildrenInsideSector(label, at, center, inner, outer, start, sweep, inset))
-                    {
-                        return true;
-                    }
-                }
-
-                if (tightInset < inset && double.IsNaN(tightWidth))
-                {
-                    foreach (double shift in labelShifts)
-                    {
-                        Point probe = RadialMenuLayout.PointAt(center, radius + shift, angle);
-
-                        if (ChildrenInsideSector(label, probe, center, inner, outer, start, sweep, tightInset))
-                        {
-                            tightWidth = width;
-                            tightAt = probe;
-                            break;
-                        }
-                    }
+                    return true;
                 }
 
                 if (width <= floor)
@@ -1191,7 +1195,54 @@ namespace Modern.Lab.Controls.Wpf.Selection
                     at = RadialMenuLayout.PointAt(center, radius, angle);
                     return false;
                 }
+
+                previous = width;
             }
+        }
+
+        // 이 폭에서 찾기를 멈추는지 — keepWords 면 낱말이 쪼개질 때, requireWhole 이면 이름이 넘칠 때다. 이름 칸이 숨은 모양(④)은 멈추지 않는다.
+        private static bool StopsAt(LabelText caption, bool keepWords, bool requireWhole, double width)
+        {
+            return caption.Visibility == Visibility.Visible
+                && ((keepWords && caption.BreaksWord(width)) || (requireWhole && caption.Overflows(width)));
+        }
+
+        // 글자 칸을 이 폭으로 재고 labelShifts 자리 가운데 여유 inset 으로 드는 첫 자리를 찾는다 — 들면 true · at 이다. 들지 않고 tightInset 이
+        // inset 보다 작으며 아직 기록이 없으면 같은 측정으로 그 여유에 드는 첫 자리를 tightWidth · tightAt 에 남긴다.
+        private static bool TryWidth(
+                StackPanel label, double width, Point center, double radius, double angle, double inner, double outer,
+                double start, double sweep, double inset, double tightInset, out Point at, ref double tightWidth, ref Point tightAt)
+        {
+            label.Width = width;
+            label.Measure(new Size(width, double.PositiveInfinity));
+
+            foreach (double shift in labelShifts)
+            {
+                at = RadialMenuLayout.PointAt(center, radius + shift, angle);
+
+                if (ChildrenInsideSector(label, at, center, inner, outer, start, sweep, inset))
+                {
+                    return true;
+                }
+            }
+
+            if (tightInset < inset && double.IsNaN(tightWidth))
+            {
+                foreach (double shift in labelShifts)
+                {
+                    Point probe = RadialMenuLayout.PointAt(center, radius + shift, angle);
+
+                    if (ChildrenInsideSector(label, probe, center, inner, outer, start, sweep, tightInset))
+                    {
+                        tightWidth = width;
+                        tightAt = probe;
+                        break;
+                    }
+                }
+            }
+
+            at = RadialMenuLayout.PointAt(center, radius, angle);
+            return false;
         }
 
         // 잰 글자 칸을 at 에 가운데 맞춰 놓았을 때 아이콘 · 이름 칸이 각각 차지하는 사각형(위쪽 여백 제외)이 모두 조각 안에 드는지.
