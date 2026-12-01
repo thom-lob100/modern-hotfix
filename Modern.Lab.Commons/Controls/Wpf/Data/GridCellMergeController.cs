@@ -1078,7 +1078,10 @@ namespace Modern.Lab.Controls.Wpf.Data
                             GeometryCombineMode.Exclude,
                             null);
 
+                    // 띠 안쪽 겹은 글자만 그린다 — 도는 테두리는 늘 숨겨, 나중에 회전 값이 켜져도(병합을 다시 그리지 않는 객체 목록 등)
+                    // 테두리가 둘이 되지 않는다(2026-12-01, 코덱스 7f7006a 검토).
                     ContentPresenter selectedPresenter = this.CreateSpanPresenter(template, firstItem, "Brush.SelectedText");
+                    selectedPresenter.Loaded += HideSpinBorders;
                     PaintOnlyLayer insideBadge = new PaintOnlyLayer();
                     insideBadge.Children.Add(selectedPresenter);
                     insideBadge.Clip = selectedBands;
@@ -1226,6 +1229,31 @@ namespace Modern.Lab.Controls.Wpf.Data
 
             return path == null || Modern.Lab.Theming.Palette.NormalizeValue(
                     Convert.ToString(MemberPathReader.Read(item, path), CultureInfo.InvariantCulture)).Length == 0;
+        }
+
+        // 그 아래의 도는 테두리를 모두 숨긴다(로컬 값이라 회전 판정 바인딩보다 앞선다).
+        private static void HideSpinBorders(object sender, RoutedEventArgs e)
+        {
+            Queue<DependencyObject> pending = new Queue<DependencyObject>();
+            pending.Enqueue((DependencyObject)sender);
+
+            while (pending.Count > 0)
+            {
+                DependencyObject node = pending.Dequeue();
+
+                if (node is Modern.Lab.Controls.Wpf.Display.ModernSpinBorderControl)
+                {
+                    ((UIElement)node).Visibility = Visibility.Collapsed;
+                    continue;
+                }
+
+                int count = VisualTreeHelper.GetChildrenCount(node);
+
+                for (int index = 0; index < count; index++)
+                {
+                    pending.Enqueue(VisualTreeHelper.GetChild(node, index));
+                }
+            }
         }
 
         // 그리기 전용 겹 — 띠 안쪽만 선택 글자색으로 다시 그린 글자 · 배지다. 자동화 트리(Control · Content 보기)에 나오지 않고 자식도 내놓지 않는다.

@@ -217,8 +217,9 @@ namespace Modern.Lab.Controls.Wpf.Data
             int frozen = this.grid.FrozenColumnCount;
             this.builtFrozen = frozen;
 
-            // 고정 구간 안에 다 든 묶음만 고정 층(가림막 위)에 올린다 — 고정 경계를 걸친 묶음(코드로 고정 칸 수를 묶음 중간에 맞춘 경우)을
-            // 올리면 경계 오른쪽으로 들어온 다음 묶음 머리글까지 가렸다(2026-12-01, 코덱스 8cca7740 검토). 걸친 묶음은 스크롤 층에 둔다.
+            // 고정 칸이 하나라도 든 묶음은 고정 층(가림막 위)에 올린다 — 고정 경계를 걸친 묶음은 UpdatePositions 가 오른쪽 끝을 그 묶음의
+            // 스크롤 쪽 실제 끝(과 보이는 끝)에서 잘라, 경계 오른쪽으로 들어온 다음 묶음 머리글을 가리지 않는다(2026-12-01, 코덱스 8cca7740 ·
+            // 7f7006a 검토 — 스크롤 층에 두면 스크롤 쪽 칸이 다 가려졌을 때 고정 칸 위의 이름까지 사라졌다).
             foreach (GroupRun run in this.runs)
             {
                 if (!IsFrozenRun(run, frozen))
@@ -246,7 +247,7 @@ namespace Modern.Lab.Controls.Wpf.Data
 
         private static bool IsFrozenRun(GroupRun run, int frozen)
         {
-            return run.Start + run.Count <= frozen;
+            return run.Start < frozen;
         }
 
         // 컬럼 실제 폭 변화 구독 — 자동 맞춤/마우스 폭 조절을 그대로 따라간다.
@@ -394,13 +395,12 @@ namespace Modern.Lab.Controls.Wpf.Data
                 }
                 else if (endIndex > frozen)
                 {
-                    // 고정 경계를 걸친 묶음 — 고정 구간 쪽은 가림막 아래라 안 보이므로, 이름을 경계 오른쪽에서 실제로 보이는 묶음 구간
-                    // (가림막 오른쪽 끝 ~ 칸이 보이는 오른쪽 끝)의 가운데에 둔다. 가로로 밀면 보이는 구간이 바뀌어 이름도 따라간다
-                    // (2026-12-01, 코덱스 7b631ace · 3233ef5c 검토 — 묶음 전체 가운데면 가림막 뒤에, 스크롤 구간 전체 가운데면 화면 밖에 놓였다).
-                    double visibleLeft = Math.Max(lefts[frozen] - offset, lefts[frozen]);
+                    // 고정 경계를 걸친 묶음 — 고정 층에서 묶음의 첫 칸(고정 칸)부터 스크롤 쪽에서 실제로 보이는 끝(그 묶음의 밀린 끝과
+                    // 칸이 보이는 오른쪽 끝 중 앞선 것, 가림막 끝보다 앞이면 가림막 끝)까지를 한 칸으로 그린다. 이름은 묶음이 보이는 구간의
+                    // 가운데에 놓이고, 스크롤 쪽 칸이 다 가려져도 고정 칸 위에 남으며, 오른쪽 끝이 그 묶음의 끝에서 잘려 다음 묶음을 가리지
+                    // 않는다. 가로 스크롤 · 보이는 폭이 바뀌면 다시 놓인다(2026-12-01, 코덱스 7b631ace · 3233ef5c · 7f7006a 검토).
                     double visibleRight = Math.Min(lefts[endIndex] - offset, this.VisibleRight(lefts[columnCount]));
-                    left = visibleLeft;
-                    width = visibleRight - visibleLeft;
+                    width = Math.Max(lefts[frozen], visibleRight) - left;
                 }
 
                 run.Cell.Visibility = Visibility.Visible;

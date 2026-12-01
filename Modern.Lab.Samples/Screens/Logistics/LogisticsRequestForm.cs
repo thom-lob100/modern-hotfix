@@ -923,7 +923,24 @@ namespace Modern.Lab.Samples
 
         protected override string ActionFailedCaption
         {
-            get { return this.failedStep.Length > 0 ? this.failedStep + " failed" : base.ActionFailedCaption; }
+            get { return this.TakeStepCaption(base.ActionFailedCaption); }
+        }
+
+        protected override string ScreenErrorCaption
+        {
+            get { return this.TakeStepCaption(base.ScreenErrorCaption); }
+        }
+
+        private string TakeStepCaption(string fallback)
+        {
+            if (this.failedStep.Length == 0)
+            {
+                return fallback;
+            }
+
+            string caption = this.failedStep + " failed";
+            this.failedStep = string.Empty;
+            return caption;
         }
 
         private void ShowStepFailure(string step, DataActionResult failure)
