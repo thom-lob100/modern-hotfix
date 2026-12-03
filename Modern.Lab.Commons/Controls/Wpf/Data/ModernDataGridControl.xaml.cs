@@ -209,6 +209,30 @@ namespace Modern.Lab.Controls.Wpf.Data
                 new PropertyMetadata(true, OnAllowSortingChanged));
 
         /// <summary>
+        /// 묶음 띠의 칸(2026-12-02 처음 · 2026-12-03 표시 전용으로 다시) — 쉼표로 나눠 바깥 묶음부터 적는다(예: <c>"LOT_ID"</c>). 보이는 순서에서
+        /// 이 칸의 값(바깥 칸부터 그 단계까지)이 바뀌는 줄 위에 그 묶음의 띠(<see cref="RowBands"/>)가 선다. 비우면 띠가 없고 행 템플릿도 기본
+        /// 그대로다. 띠는 표시 전용이고 <c>DataRowView</c> 줄에만 선다. 셀 병합(<see cref="MergeKeyMemberPath"/>)과 함께 써도 병합 칸 · 묶음 강조 ·
+        /// 키 경계 선은 띠 높이를 더한 자리에 선다.
+        /// </summary>
+        public static readonly DependencyProperty RowBandMembersProperty =
+            DependencyProperty.Register(
+                "RowBandMembers",
+                typeof(string),
+                typeof(ModernDataGridControl),
+                new PropertyMetadata(string.Empty, OnRowBandMembersChanged));
+
+        /// <summary>
+        /// 묶음 띠의 내용(2026-12-02 처음 · 2026-12-03 표시 전용으로 다시) — <see cref="GridRowBand"/> 의 목록. 화면이 줄을 보고 만들어 넣는다
+        /// (칸 필터 뒤 남은 줄로 다시 짤 때도 다시 넣는다). 띠가 없는 묶음은 띠 없이 줄만 보인다.
+        /// </summary>
+        public static readonly DependencyProperty RowBandsProperty =
+            DependencyProperty.Register(
+                "RowBands",
+                typeof(IEnumerable),
+                typeof(ModernDataGridControl),
+                new PropertyMetadata(null, OnRowBandsChanged));
+
+        /// <summary>
         /// 줄 펼침 내용(2026-12-02) — <see cref="GridRowDetail"/> 의 목록. 줄을 누르면 행 키(래퍼의 <c>RowKeyMember</c>)가 같은 내용이 그 줄
         /// 바로 아래에 펼쳐진다(한 번에 하나, 같은 줄을 다시 누르면 닫힘). 처음에는 모두 접혀 있고 선택은 펼침을 바꾸지 않는다. 새 데이터 · 칸 필터 ·
         /// 새 내용 뒤에는 펼쳐 둔 키가 보이는 줄에 있을 때만 다시 펼친다. 내용이 있는 줄의 첫 표시 칸에 ▸ · ▾ 표식이 선다.
@@ -434,6 +458,9 @@ namespace Modern.Lab.Controls.Wpf.Data
         // 줄 펼침 담당 — 펼침 내용을 행 키로 줄에 맞추고 누른 줄 하나를 펼친다.
         private readonly GridRowDetailController detailController;
 
+        // 묶음 띠 담당 — 띠 배치와 줄마다의 띠 높이(병합 오버레이 · 찾기 스크롤이 자리를 셀 때 쓴다).
+        private readonly GridRowBandController bandController;
+
         public ModernDataGridControl()
         {
             this.InitializeComponent();
@@ -443,6 +470,7 @@ namespace Modern.Lab.Controls.Wpf.Data
                 this.InnerDataGrid, this, delegate { return this.ItemsSource; });
             this.filterController.FiltersChanged += this.OnFilterControllerChanged;
             this.detailController = new GridRowDetailController(this.InnerDataGrid, this.RowKeyMemberArray);
+            this.bandController = new GridRowBandController(this.InnerDataGrid, this, this.OnRowBandLayoutChanged);
             this.findController = new GridFindController(
                 this.InnerDataGrid, this, this.FindBarHost, delegate { return this.columnDefinitions; });
             this.findController.HighlightChanged += this.OnFindHighlightChanged;
@@ -466,7 +494,10 @@ namespace Modern.Lab.Controls.Wpf.Data
                 delegate { return this.columnDefinitions; },
                 delegate { return this.MergeKeyMemberPath; },
                 delegate { return this.ShowHeaderGroupLines && this.RowDetails == null; },
-                this.OnMergeHighlightChanged);
+                this.OnMergeHighlightChanged,
+                delegate { return this.bandController.HasBands; },
+                this.BandHeightAbove);
+            this.findController.RowBandHeightAbove = this.BandHeightAbove;
             this.SizeChanged += this.OnControlSizeChanged;
 
             // 카드 모서리: 내부(헤더/상태바)를 카드 반경에 맞춰 클리핑한다
@@ -550,6 +581,7 @@ namespace Modern.Lab.Controls.Wpf.Data
             this.mergeController.Detach();
             this.sortController.Detach();
             this.detailController.Detach();
+            this.bandController.Detach();
         }
 
         private string[] RowKeyMemberArray()
@@ -1285,7 +1317,8 @@ namespace Modern.Lab.Controls.Wpf.Data
 
             while (node != null && !(node is DataGridRow))
             {
-                if (node is DataGridDetailsPresenter || node is GridRowDetailElement)
+                // 묶음 띠도 줄이 아니다 — 띠 위의 우클릭 · 더블클릭은 줄 처리로 넘기지 않는다(2026-12-03).
+                if (node is DataGridDetailsPresenter || node is GridRowDetailElement || node is GridRowBandElement)
                 {
                     return true;
                 }
@@ -1640,6 +1673,40 @@ namespace Modern.Lab.Controls.Wpf.Data
         internal GridRowDetailController RowDetailController
         {
             get { return this.detailController; }
+        }
+
+        /// <summary>묶음 띠의 칸 — <see cref="RowBandMembersProperty"/>.</summary>
+        public string RowBandMembers
+        {
+            get { return (string)this.GetValue(RowBandMembersProperty); }
+            set { this.SetValue(RowBandMembersProperty, value); }
+        }
+
+        /// <summary>묶음 띠의 내용 — <see cref="RowBandsProperty"/>.</summary>
+        public IEnumerable RowBands
+        {
+            get { return (IEnumerable)this.GetValue(RowBandsProperty); }
+            set { this.SetValue(RowBandsProperty, value); }
+        }
+
+        internal GridRowBandController RowBandController
+        {
+            get { return this.bandController; }
+        }
+
+        // 보이는 순서 index 번째 줄 위의 띠 높이 — 띠가 없는 그리드는 늘 0 이다.
+        private double BandHeightAbove(int index)
+        {
+            return this.bandController.HasBands ? this.bandController.BandHeightAbove(index) : 0d;
+        }
+
+        // 띠 자리가 바뀌면 줄의 자리도 바뀐다 — 병합 오버레이를 다시 놓는다.
+        private void OnRowBandLayoutChanged()
+        {
+            if (this.mergeController != null)
+            {
+                this.mergeController.QueueRefresh();
+            }
         }
 
         // 첫 표시 칸 — 줄 펼침 표식이 이 칸 셀의 왼쪽에 선다.
@@ -2660,6 +2727,9 @@ namespace Modern.Lab.Controls.Wpf.Data
 
         private void OnItemsCollectionChanged(object sender, NotifyCollectionChangedEventArgs e)
         {
+            // 묶음 띠 — 보이는 순서가 바뀌면 띠 자리를 다시 정한다.
+            this.bandController.OnItemsChanged();
+
             // 줄 펼침 — 펼친 줄이 보이는 줄에서 빠졌으면 닫는다.
             this.detailController.OnItemsChanged(e.Action);
 
@@ -2778,6 +2848,21 @@ namespace Modern.Lab.Controls.Wpf.Data
         }
 
         // 펼침 내용이 생기거나 없어지면 첫 표시 칸의 표식 자리가 바뀌므로 자동 폭을 다시 잰다. 묶음 경계 세로선은 펼침이 있으면 끈다.
+        // 띠 칸이 생기면 띠 칸이 있는 행 템플릿으로, 비면 기본 행 스타일로 돌린다(행이 다시 만들어진다).
+        private static void OnRowBandMembersChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            ModernDataGridControl control = (ModernDataGridControl)d;
+            string members = e.NewValue as string ?? string.Empty;
+            control.InnerDataGrid.RowStyle = (Style)control.FindResource(
+                    members.Trim().Length > 0 ? "ModernGridBandRowStyle" : "ModernGridRowStyle");
+            control.bandController.SetMembers(members);
+        }
+
+        private static void OnRowBandsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+        {
+            ((ModernDataGridControl)d).bandController.SetBands(e.NewValue as IEnumerable);
+        }
+
         private static void OnRowDetailsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             ModernDataGridControl control = (ModernDataGridControl)d;

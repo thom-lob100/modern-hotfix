@@ -95,6 +95,7 @@ namespace Modern.Lab.Hosting.Reporting
         private bool collapsed;
         private ModernLabel lblKey;
         private Panel mainZone;
+        private ModernCardPanel gridCard;
         private ModernDataGrid grid;
         private DataTable listData;
 
@@ -190,6 +191,23 @@ namespace Modern.Lab.Hosting.Reporting
             header.Height = this.Px(height);
             this.mainZone.Controls.Add(spacer);
             this.mainZone.Controls.Add(header);
+        }
+
+        /// <summary>
+        /// 그리드 카드 안 아래 자리(2026-12-03) — 리포트가 제 판(예: 시간 기준 요약 한 줄)을 그리드(상태바 포함) 아래 · 카드 안에 붙인다.
+        /// 높이는 논리 픽셀(배율을 곱한다)이고 그리드가 나머지를 채운다. <see cref="InitializeReport"/> 뒤에 부른다(디자이너에서는 그리드가 없어
+        /// 붙지 않는다). 내용은 리포트가 <see cref="OnRowsShown"/> 에서 채운다.
+        /// </summary>
+        protected void ShowFooter(Control footer, int height)
+        {
+            if (footer == null || this.gridCard == null)
+            {
+                return;
+            }
+
+            footer.Dock = DockStyle.Bottom;
+            footer.Height = this.Px(height);
+            this.gridCard.Controls.Add(footer);
         }
 
         protected override void DeclareColumns()
@@ -819,6 +837,7 @@ namespace Modern.Lab.Hosting.Reporting
 
             card.Controls.Add(this.grid);
             zone.Controls.Add(card);
+            this.gridCard = card;
             return zone;
         }
 

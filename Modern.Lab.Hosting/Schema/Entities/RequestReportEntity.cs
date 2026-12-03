@@ -6,7 +6,7 @@ namespace Modern.Lab.Hosting.Schema
     /// 선언 순서가 그리드 칸 순서이고, <c>Band</c> 표시가 머리글 묶음을 끊는다(표시한 칸부터 다음 표시 전까지 같은 묶음). **묶음이 곧 단계다** —
     /// 묶음은 Request · Logistics · Process 셋이고(2026-11-22), 여기 선언한 칸만 그리드에 보인다.
     /// 작업 세 일시(<c>_PREP_TM · _START_TM · _END_TM</c>)는 리포트 정의의 <c>Job</c> 이 화면에서 한 칸으로 접고, 인디케이터에서도 작업 하나가 단계 하나다.
-    /// Hold · Scrap 판정 칸은 두지 않는다(2026-12-01 — 다시 넣을 때 정한다).
+    /// Hold · Scrap 판정 칸(<c>_YN</c>)은 두지 않는다(2026-12-01). Scrap 은 일시 칸 <c>SCRAP_TM</c> 이다 — 그 줄이 끝난(Done) 때다(2026-12-03).
     /// <c>REMAKE_TYPE</c> 은 <c>PR</c>(기본) · <c>RE1</c> · <c>RE2</c> 다 — 같은 의뢰서의 같은 값인 줄들은 공정 네 단계의 일시가 모두 같다(2026-11-22).</summary>
     public sealed class RequestReportEntity : TableEntity
     {
@@ -44,6 +44,7 @@ namespace Modern.Lab.Hosting.Schema
         public readonly Field TemStartTm = Field("TEM_START_TM").Caption("Start");
         public readonly Field TemEndTm = Field("TEM_END_TM").Caption("End");
         public readonly Field TemAnalysisRslt = Field("TEM_ANALYSIS_RSLT").Caption("Result");
+        public readonly Field ScrapTm = Field("SCRAP_TM").Caption("Scrap");
 
         public RequestReportEntity()
         {

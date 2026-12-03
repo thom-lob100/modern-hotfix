@@ -1,16 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using Modern.Lab.Controls.Wpf.Data;
 using Modern.Lab.Hosting.Reporting;
-using Modern.Lab.Hosting.Schema;
 
 namespace Modern.Lab.Report
 {
     public partial class RequestFlowForm : ReportFormBase
     {
         private RequestFlowHeader header;
-        private List<GridRowDetail> lineage;
+        private RequestFlowFooter footer;
         private DateTime asOf = DateTime.Now;
 
         public RequestFlowForm()
@@ -24,9 +22,12 @@ namespace Modern.Lab.Report
             }
 
             this.ReportGrid.AllowSorting = false;
-            this.ReportGrid.RowKeyMember = Schemas.RequestReport.ReqSerialNo.Name;
+            this.ReportGrid.RowBandMembers = RequestFlowRows.LotKeyColumn;
+            this.ReportGrid.RowDoubleClick += this.OnRowDoubleClick;
             this.header = new RequestFlowHeader();
-            this.ShowHeader(this.header, RequestFlowHeader.FoldedHeight);
+            this.ShowHeader(this.header, RequestFlowHeader.PanelHeight);
+            this.footer = new RequestFlowFooter();
+            this.ShowFooter(this.footer, RequestFlowFooter.PanelHeight);
         }
 
         protected override void PrepareRows(DataTable rows)
@@ -36,7 +37,6 @@ namespace Modern.Lab.Report
 
         protected override DataTable ListRows(DataTable received)
         {
-            this.lineage = RequestFlowLineage.Of(received);
             return RequestFlowRows.BuildList(received, this.asOf);
         }
 
@@ -49,14 +49,29 @@ namespace Modern.Lab.Report
 
             if (this.ReportData == null)
             {
-                this.lineage = null;
-                this.ReportGrid.RowDetails = null;
                 this.header.Clear();
+                this.footer.Clear();
+                this.ReportGrid.RowBands = null;
                 return;
             }
 
-            this.header.Show(RequestFlowKpi.Of(rows), this.asOf);
-            this.ReportGrid.RowDetails = this.lineage;
+            List<DataRow> all = RequestFlowRows.LiveRows(this.ReportData.Rows);
+            RequestFlowKpi kpi = RequestFlowKpi.Of(rows, this.asOf);
+            this.header.Show(kpi);
+            this.footer.Show(kpi, this.asOf);
+            this.ReportGrid.RowBands = RequestFlowRows.Bands(rows, all, this.asOf);
+        }
+
+        private void OnRowDoubleClick(object sender, EventArgs e)
+        {
+            DataRowView selected = this.ReportGrid.SelectedItem as DataRowView;
+
+            if (selected == null || this.ReportData == null)
+            {
+                return;
+            }
+
+            RequestFlowBranchDialogForm.ShowFor(this, this.ReportData, RequestFlowRows.SerialKey(selected.Row), this.asOf);
         }
     }
 }

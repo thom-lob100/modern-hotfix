@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
-using System.Globalization;
 using Modern.Lab.Hosting.Schema;
 using Modern.Lab.WinForms.Controls.Data;
 
@@ -9,187 +8,187 @@ namespace Modern.Lab.Report
 {
     internal sealed class RequestFlowKpi
     {
-        private readonly int[] now = new int[RequestFlowRows.StageCount];
-        private readonly int[] done = new int[RequestFlowRows.StageCount];
-        private readonly List<double>[] spans = new List<double>[RequestFlowRows.StageCount];
-        private readonly int[] decided = new int[3];
+        internal const int ExchangeStep = 5;
+        internal const int PrepStep = 6;
+        internal const int FibStep = 7;
+        internal const int TemStep = 8;
+        internal const int ScrapStep = 9;
+
+        internal static readonly string[] Captions =
+        {
+            "Request", "Accept", "Sent", "Arrived", "Created", "Exchange", "Prep AH", "FIB AH", "TEM AH", "Scrap"
+        };
+
+        private readonly int[] reached = new int[Captions.Length];
+        private readonly bool[] here = new bool[Captions.Length];
         private readonly int[] failed = new int[3];
-        private readonly List<double> leads = new List<double>();
+        private readonly int[] requestsReached = new int[Captions.Length];
+        private readonly int[] requestsHere = new int[Captions.Length];
+        private readonly int[] requestsOver = new int[Captions.Length];
 
         private RequestFlowKpi()
         {
-            for (int index = 0; index < this.spans.Length; index++)
-            {
-                this.spans[index] = new List<double>();
-            }
         }
 
-        internal int Received { get; private set; }
+        internal int Requests { get; private set; }
 
-        internal int Open { get; private set; }
-
-        internal int DoneRequests { get; private set; }
-
-        internal int WithFail { get; private set; }
-
-        internal int Reversed { get; private set; }
-
-        internal int LeadCount
-        {
-            get { return this.leads.Count; }
-        }
-
-        internal static RequestFlowKpi Of(IList<DataRow> rows)
+        internal static RequestFlowKpi Of(IList<DataRow> rows, DateTime asOf)
         {
             RequestFlowKpi kpi = new RequestFlowKpi();
-            kpi.Count(rows ?? new List<DataRow>());
+            kpi.Count(rows ?? new List<DataRow>(), asOf);
             return kpi;
         }
 
-        internal int NowAt(int stage)
+        internal int Reached(int step)
         {
-            return this.now[stage];
+            return this.reached[step];
         }
 
-        internal int DoneAt(int stage)
+        internal bool Here(int step)
         {
-            return this.done[stage];
+            return this.here[step];
         }
 
-        internal string MedianAt(int stage)
+        internal int Failed(int step)
         {
-            return Median(this.spans[stage]);
+            return step >= PrepStep && step <= TemStep ? this.failed[step - PrepStep] : 0;
         }
 
-        internal string LeadMedian()
+        internal int RequestsReached(int step)
         {
-            return Median(this.leads);
+            return this.requestsReached[step];
         }
 
-        internal int Failed(int index)
+        internal int RequestsHere(int step)
         {
-            return this.failed[index];
+            return this.requestsHere[step];
         }
 
-        internal string Rate(int index)
+        internal int RequestsOver(int step)
         {
-            return this.decided[index] > 0
-                    ? Math.Round((this.decided[index] - this.failed[index]) * 100d / this.decided[index], MidpointRounding.AwayFromZero)
-                            .ToString("0", CultureInfo.InvariantCulture) + "%"
-                    : "–";
+            return this.requestsOver[step];
         }
 
-        private void Count(IList<DataRow> rows)
+        private void Count(IList<DataRow> rows, DateTime asOf)
         {
             RequestReportEntity entity = Schemas.RequestReport;
             Field[] dates = RequestFlowRows.Dates();
             Field[][] jobs = RequestFlowRows.Jobs();
+            HashSet<string> wafers = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> chips = new HashSet<string>(StringComparer.Ordinal);
 
-            foreach (KeyValuePair<string, List<DataRow>> request in RequestFlowRows.GroupBy(rows, entity.ReqSerialNo))
+            foreach (RequestFlowRows.RequestFlow flow in RequestFlowRows.Flows(rows, asOf))
             {
-                this.Received++;
-                bool isDone = RequestFlowRows.IsDone(request.Value);
-                DateTime?[] times = new DateTime?[dates.Length];
+                this.MarkCurrent(flow);
 
-                for (int index = 0; index < dates.Length; index++)
+                if (flow.SerialNo.Trim().Length > 0)
                 {
-                    times[index] = RequestFlowRows.FirstTime(request.Value, dates[index]);
+                    this.Requests++;
+                    this.CountRequest(flow, dates, jobs);
+                }
+            }
+
+            foreach (DataRow row in rows)
+            {
+                string wafer = RequestFlowRows.WaferKey(row);
+                string chip = RequestFlowRows.ChipKey(row);
+
+                if (wafer.Length > 0 && entity.ExchangeEndTm.Text(row).Length > 0)
+                {
+                    wafers.Add(wafer);
                 }
 
-                if (isDone)
+                if (chip.Length > 0 && entity.PrepEndTm.Text(row).Length > 0)
                 {
-                    this.DoneRequests++;
-                    DateTime? end = RequestFlowRows.LatestOf(request.Value, entity.TemEndTm);
-
-                    if (times[0].HasValue && end.HasValue && end.Value >= times[0].Value)
-                    {
-                        this.leads.Add((end.Value - times[0].Value).TotalMinutes);
-                    }
-                }
-                else
-                {
-                    this.Open++;
+                    chips.Add(chip);
                 }
 
-                foreach (RequestFlowRows.Position position in RequestFlowRows.Positions(request.Value))
+                if (entity.FibEndTm.Text(row).Length > 0)
                 {
-                    if (position.Stage >= 0)
-                    {
-                        this.now[position.Stage]++;
-                    }
+                    this.reached[FibStep]++;
                 }
 
-                for (int index = 0; index < dates.Length; index++)
+                if (entity.TemEndTm.Text(row).Length > 0)
                 {
-                    this.Step(index, index > 0 ? times[index - 1] : null, times[index]);
+                    this.reached[TemStep]++;
+                }
+            }
+
+            this.reached[ExchangeStep] = wafers.Count;
+            this.reached[PrepStep] = chips.Count;
+            RequestFlowRows.FailCount[] fails = RequestFlowRows.FailsOf(rows);
+
+            for (int index = 0; index < fails.Length; index++)
+            {
+                this.failed[index] = fails[index].Failed;
+            }
+        }
+
+        private void CountRequest(RequestFlowRows.RequestFlow flow, Field[] dates, Field[][] jobs)
+        {
+            List<DataRow> rows = new List<DataRow>(flow.Rows);
+
+            for (int index = 0; index < dates.Length; index++)
+            {
+                if (RequestFlowRows.FirstTime(rows, dates[index]).HasValue)
+                {
+                    this.reached[index]++;
+                    this.requestsReached[index]++;
+                }
+            }
+
+            for (int index = 0; index < jobs.Length; index++)
+            {
+                if (RequestFlowRows.FirstTime(rows, jobs[index][2]).HasValue)
+                {
+                    this.requestsReached[ExchangeStep + index]++;
+                }
+            }
+
+            if (flow.Scrapped)
+            {
+                this.reached[ScrapStep]++;
+                this.requestsReached[ScrapStep]++;
+            }
+
+            bool[] at = new bool[Captions.Length];
+            bool[] over = new bool[Captions.Length];
+
+            foreach (RequestFlowRows.StepCell[] line in flow.Cells)
+            {
+                for (int step = 0; step < line.Length; step++)
+                {
+                    at[step + 1] = at[step + 1] || line[step].Minutes >= 0d;
+                    over[step + 1] = over[step + 1] || line[step].Over;
+                }
+            }
+
+            for (int step = 0; step < Captions.Length; step++)
+            {
+                if (at[step])
+                {
+                    this.requestsHere[step]++;
                 }
 
-                List<KeyValuePair<string, List<DataRow>>> rounds = RequestFlowRows.Rounds(request.Value);
-
-                for (int roundIndex = 0; roundIndex < rounds.Count; roundIndex++)
+                if (over[step])
                 {
-                    DateTime? previous = roundIndex == 0 ? times[dates.Length - 1] : RequestFlowRows.RoundStart(rounds[roundIndex].Value);
-
-                    for (int index = 0; index < jobs.Length; index++)
-                    {
-                        DateTime? ended = RequestFlowRows.LatestOf(rounds[roundIndex].Value, jobs[index][2]);
-                        this.Step(RequestFlowRows.ExchangeStage + index, previous, ended);
-                        previous = ended;
-                    }
-                }
-
-                RequestFlowRows.FailCount[] fails = RequestFlowRows.FailsOf(request.Value);
-                bool anyFail = false;
-
-                for (int index = 0; index < fails.Length; index++)
-                {
-                    this.decided[index] += fails[index].Decided;
-                    this.failed[index] += fails[index].Failed;
-                    anyFail = anyFail || fails[index].Failed > 0;
-                }
-
-                if (!isDone && anyFail)
-                {
-                    this.WithFail++;
+                    this.requestsOver[step]++;
                 }
             }
         }
 
-        private void Step(int stage, DateTime? previous, DateTime? reached)
+        private void MarkCurrent(RequestFlowRows.RequestFlow flow)
         {
-            if (!reached.HasValue)
+            foreach (RequestFlowRows.StepCell[] line in flow.Cells)
             {
-                return;
+                for (int step = 0; step < line.Length; step++)
+                {
+                    if (line[step].Minutes >= 0d)
+                    {
+                        this.here[step + 1] = true;
+                    }
+                }
             }
-
-            this.done[stage]++;
-
-            if (!previous.HasValue)
-            {
-                return;
-            }
-
-            if (reached.Value < previous.Value)
-            {
-                this.Reversed++;
-                return;
-            }
-
-            this.spans[stage].Add((reached.Value - previous.Value).TotalMinutes);
-        }
-
-        private static string Median(List<double> values)
-        {
-            if (values.Count == 0)
-            {
-                return "–";
-            }
-
-            List<double> sorted = new List<double>(values);
-            sorted.Sort();
-            int middle = sorted.Count / 2;
-            double median = sorted.Count % 2 == 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2d;
-            return RequestFlowRows.SpanText(TimeSpan.FromMinutes(median));
         }
     }
 }

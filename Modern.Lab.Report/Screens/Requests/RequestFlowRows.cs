@@ -1,7 +1,9 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
+using Modern.Lab.Controls.Wpf.Common;
 using Modern.Lab.Controls.Wpf.Data;
 using Modern.Lab.Controls.Wpf.Display;
 using Modern.Lab.Hosting.Schema;
@@ -12,108 +14,384 @@ namespace Modern.Lab.Report
 {
     internal static class RequestFlowRows
     {
-        internal const string StepTimeFormat = "MM-dd HH:mm";
-        internal const int StageCount = 9;
-        internal const int ExchangeStage = 5;
-        internal const int PrepStage = 6;
-        internal const int FibStage = 7;
-        internal const int TemStage = 8;
-        internal const string StateWaiting = "Waiting";
-        internal const string StateRunning = "Running";
-        internal const string StateNoResult = "No result";
-        internal const string StateEndedWithFail = "Ended with a fail";
-        internal const string StateDone = "Done";
+        internal const int OverHours = 72;
+        internal const string TimeFormat = "MM-dd HH:mm";
+        internal const string ColorSuffix = "_COLOR";
+        internal const string PassedMark = "✓";
+        internal const string FailedMark = "✕";
+        internal const string RunningMark = "●";
+        internal const string WaitingMark = "○";
+        internal const string SkippedMark = "—";
+        internal const string NoResultText = "No result";
+        internal const string LotKeyColumn = "FLOW_LOT_KEY";
+        internal const string NoLotPrefix = "\u001E";
+        internal const int BandSerialLimit = 4;
 
-        internal const string NowColumn = "FLOW_NOW";
-        internal const string TimeAtStepColumn = "FLOW_TIME_AT_STEP";
-        internal const string SinceRequestColumn = "FLOW_SINCE_REQUEST";
-        internal const string LamellasColumn = "FLOW_LAMELLAS";
-        internal const string ChipFailColumn = "FLOW_CHIP_FAIL";
-        internal const string LamellaFailColumn = "FLOW_LAMELLA_FAIL";
-        internal const string AnalysisFailColumn = "FLOW_ANALYSIS_FAIL";
+        private const int CreatedDate = 4;
+        private const int ExchangeStep = 4;
+        private const int ScrapStep = 8;
+        private const double OverMinutes = OverHours * 60d;
 
-        internal static readonly string[] StepNames = { "Request", "Accept", "Sent", "Arrived", "Created", "Exchange", "Prep AH", "FIB AH", "TEM" };
+        internal static readonly string[] StepColumns =
+        {
+            "FLOW_ACCEPT", "FLOW_SENT", "FLOW_ARRIVED", "FLOW_CREATED", "FLOW_EXCHANGE", "FLOW_PREP_AH", "FLOW_FIB_AH", "FLOW_TEM_AH", "FLOW_SCRAP"
+        };
+
+        internal static readonly string[] StepCaptions = { "Accept", "Sent", "Arrived", "Created", "Exchange", "Prep AH", "FIB AH", "TEM AH", "Scrap" };
 
         internal static string FailValue
         {
             get { return Schemas.Wafer.JudgeRslt.Fail.Value; }
         }
 
-        internal static ModernDataGridColumn[] ListDefinitions()
+        internal static string HereColor
         {
-            return new[]
-            {
-                ListColumn(NowColumn, "Now", "round · step · state"),
-                ListColumn(TimeAtStepColumn, "Time at step", "since previous step done"),
-                ListColumn(SinceRequestColumn, "Since request", "done: lead time"),
-                ListColumn(LamellasColumn, "Lamellas", "made / in FIB AH / subs"),
-                ListColumn(ChipFailColumn, "Chip fail", "count · sub no."),
-                ListColumn(LamellaFailColumn, "Lamella fail", "count · sub no."),
-                ListColumn(AnalysisFailColumn, "Analysis fail", "count · sub no.")
-            };
+            get { return SemanticColors.Of(SemanticKind.Info); }
         }
 
-        internal static string[] ListColumnNames()
+        internal static string OverColor
         {
-            return new[] { NowColumn, TimeAtStepColumn, SinceRequestColumn, LamellasColumn, ChipFailColumn, LamellaFailColumn, AnalysisFailColumn };
+            get { return SemanticColors.GetAgingRamp()[2]; }
+        }
+
+        internal static string FailColor
+        {
+            get { return SemanticColors.Of(SemanticKind.Error); }
+        }
+
+        internal static string NoResultColor
+        {
+            get { return SemanticColors.Of(SemanticKind.Neutral); }
+        }
+
+        internal static Field[] Copied()
+        {
+            RequestReportEntity entity = Schemas.RequestReport;
+            return new[] { entity.ReqSerialNo, entity.LotId, entity.RemakeType, entity.ReqSubSerialNo, entity.WfId, entity.SampleNm };
+        }
+
+        internal static ModernDataGridColumn[] StepDefinitions()
+        {
+            ModernDataGridColumn[] columns = new ModernDataGridColumn[StepColumns.Length];
+
+            for (int index = 0; index < StepColumns.Length; index++)
+            {
+                ModernDataGridColumn column = new ModernDataGridColumn(StepColumns[index], StepCaptions[index]);
+                column.Kind = GridColumnKind.Badge;
+                column.BadgeColorMember = StepColumns[index] + ColorSuffix;
+                column.BadgeShape = ChipShape.Pill;
+                column.AllowFilter = false;
+                column.TextAlignment = GridTextAlignment.Left;
+                columns[index] = column;
+            }
+
+            return columns;
         }
 
         internal static DataTable BuildList(DataTable received, DateTime asOf)
         {
-            RequestReportEntity entity = Schemas.RequestReport;
             DataTable list = new DataTable("RequestFlowList");
             list.Locale = CultureInfo.InvariantCulture;
-            list.Columns.Add(entity.ReqSerialNo.Name, typeof(string));
-            list.Columns.Add(entity.LotId.Name, typeof(string));
 
-            foreach (string name in ListColumnNames())
+            foreach (Field field in Copied())
             {
-                list.Columns.Add(name, typeof(object));
+                list.Columns.Add(field.Name, received.Columns.Contains(field.Name) ? received.Columns[field.Name].DataType : typeof(string));
             }
 
-            List<DataRow> rows = new List<DataRow>();
-
-            foreach (DataRow row in received.Rows)
+            foreach (string name in StepColumns)
             {
-                if (row.RowState != DataRowState.Deleted)
+                list.Columns.Add(name, typeof(string));
+                list.Columns.Add(name + ColorSuffix, typeof(string));
+            }
+
+            list.Columns.Add(LotKeyColumn, typeof(string));
+
+            foreach (LotFlow lot in Lots(LiveRows(received.Rows), asOf))
+            {
+                foreach (RequestFlow flow in lot.Requests)
                 {
-                    rows.Add(row);
+                    for (int index = 0; index < flow.Rows.Count; index++)
+                    {
+                        DataRow source = flow.Rows[index];
+                        DataRow added = list.NewRow();
+
+                        foreach (Field field in Copied())
+                        {
+                            if (received.Columns.Contains(field.Name))
+                            {
+                                added[field.Name] = source[field.Name];
+                            }
+                        }
+
+                        for (int step = 0; step < StepColumns.Length; step++)
+                        {
+                            StepCell cell = flow.Cells[index][step];
+                            added[StepColumns[step]] = cell.Text;
+                            added[StepColumns[step] + ColorSuffix] = cell.Color;
+                        }
+
+                        added[LotKeyColumn] = lot.Key;
+                        list.Rows.Add(added);
+                    }
                 }
-            }
-
-            List<RequestLine> lines = new List<RequestLine>();
-            double longest = 0d;
-
-            foreach (KeyValuePair<string, List<DataRow>> request in GroupBy(rows, entity.ReqSerialNo))
-            {
-                RequestLine line = new RequestLine(request.Key, request.Value, asOf);
-                lines.Add(line);
-
-                if (!line.Done)
-                {
-                    longest = Math.Max(longest, line.LongestMinutes);
-                }
-            }
-
-            lines.Sort(CompareLines);
-
-            foreach (RequestLine line in lines)
-            {
-                DataRow added = list.NewRow();
-                added[entity.ReqSerialNo.Name] = line.SerialNo;
-                added[entity.LotId.Name] = line.Lot;
-                added[NowColumn] = line.NowParts();
-                added[TimeAtStepColumn] = line.TimeParts(longest);
-                added[SinceRequestColumn] = line.SinceParts();
-                added[LamellasColumn] = line.LamellaParts();
-                added[ChipFailColumn] = line.FailParts(0);
-                added[LamellaFailColumn] = line.FailParts(1);
-                added[AnalysisFailColumn] = line.FailParts(2);
-                list.Rows.Add(added);
             }
 
             list.AcceptChanges();
             return list;
+        }
+
+        internal static List<LotFlow> Lots(IEnumerable<DataRow> rows, DateTime asOf)
+        {
+            Dictionary<string, LotFlow> index = new Dictionary<string, LotFlow>(StringComparer.Ordinal);
+            List<LotFlow> lots = new List<LotFlow>();
+
+            foreach (RequestFlow flow in Flows(rows, asOf))
+            {
+                string lotId = Schemas.RequestReport.LotId.Text(flow.Rows[0]);
+                string key = lotId.Length > 0 ? lotId : NoLotPrefix + flow.SerialNo;
+                LotFlow lot;
+
+                if (!index.TryGetValue(key, out lot))
+                {
+                    lot = new LotFlow(key, lotId);
+                    index[key] = lot;
+                    lots.Add(lot);
+                }
+
+                lot.Requests.Add(flow);
+            }
+
+            foreach (LotFlow lot in lots)
+            {
+                lot.Requests.Sort(CompareRequestTimes);
+            }
+
+            lots.Sort(CompareLots);
+            return lots;
+        }
+
+        internal static List<GridRowBand> Bands(IList<DataRow> shown, IEnumerable<DataRow> all, DateTime asOf)
+        {
+            Dictionary<string, LotFlow> full = new Dictionary<string, LotFlow>(StringComparer.Ordinal);
+
+            foreach (LotFlow lot in Lots(all, asOf))
+            {
+                full[lot.Key] = lot;
+            }
+
+            List<GridRowBand> bands = new List<GridRowBand>();
+
+            foreach (LotFlow lot in Lots(shown, asOf))
+            {
+                LotFlow whole;
+
+                if (!full.TryGetValue(lot.Key, out whole))
+                {
+                    whole = lot;
+                }
+
+                bands.Add(BandOf(lot, whole));
+            }
+
+            return bands;
+        }
+
+        private static GridRowBand BandOf(LotFlow lot, LotFlow whole)
+        {
+            GridRowBand band = new GridRowBand(lot.Key);
+            band.Dimmed = whole.Done;
+            band.Title(lot.LotId.Length > 0 ? lot.LotId : "No Lot Id");
+
+            for (int index = 0; index < lot.Requests.Count && index < BandSerialLimit; index++)
+            {
+                RequestFlow flow = lot.Requests[index];
+                bool added = lot.LotId.Length > 0 && !string.Equals(whole.FirstSerial, flow.SerialNo, StringComparison.Ordinal);
+                band.Tag(added ? flow.SerialNo + " Added" : flow.SerialNo, added ? SemanticKind.Warning : SemanticKind.Neutral);
+            }
+
+            if (lot.Requests.Count > BandSerialLimit)
+            {
+                band.Note("+" + Number(lot.Requests.Count - BandSerialLimit));
+            }
+
+            int lamellas = 0;
+            List<DataRow> rows = new List<DataRow>();
+            List<ModernStepState> states = new List<ModernStepState>();
+
+            foreach (RequestFlow flow in lot.Requests)
+            {
+                lamellas += flow.Rows.Count;
+                rows.AddRange(flow.Rows);
+
+                for (int index = 0; index < flow.Rows.Count; index++)
+                {
+                    states.Add(StateOf(flow.Rows[index], flow.Cells[index]));
+                }
+            }
+
+            band.Strong(Number(lot.Requests.Count)).Note(lot.Requests.Count == 1 ? "request" : "requests");
+            band.Strong(Number(lamellas)).Note(lamellas == 1 ? "lamella" : "lamellas");
+            FailCount[] fails = FailsOf(rows);
+            string[] names = { "Chip fail ", "Lamella fail ", "Analysis fail " };
+
+            for (int index = 0; index < fails.Length; index++)
+            {
+                if (fails[index].Failed > 0)
+                {
+                    band.Tag(names[index] + Number(fails[index].Failed), SemanticKind.Error);
+                }
+            }
+
+            StepCell longest = null;
+            string longestStep = string.Empty;
+
+            foreach (RequestFlow flow in lot.Requests)
+            {
+                foreach (StepCell[] line in flow.Cells)
+                {
+                    for (int step = 0; step < line.Length; step++)
+                    {
+                        if (line[step].Minutes >= 0d && (longest == null || line[step].Minutes > longest.Minutes))
+                        {
+                            longest = line[step];
+                            longestStep = StepCaptions[step];
+                        }
+                    }
+                }
+            }
+
+            if (longest != null)
+            {
+                band.Tag(longestStep + " " + longest.Text, longest.Over ? SemanticKind.Warning : SemanticKind.Info);
+            }
+
+            band.Steps(states.ToArray());
+            int scrapped = 0;
+
+            foreach (RequestFlow flow in whole.Requests)
+            {
+                scrapped += flow.Scrapped ? 1 : 0;
+            }
+
+            band.Spacer().Note("Scrap").Strong(Number(scrapped) + " / " + Number(whole.Requests.Count));
+            return band;
+        }
+
+        private static ModernStepState StateOf(DataRow row, StepCell[] cells)
+        {
+            bool current = false;
+
+            foreach (StepCell cell in cells)
+            {
+                if (cell.Text.StartsWith(FailedMark, StringComparison.Ordinal))
+                {
+                    return ModernStepState.Failed;
+                }
+
+                current = current || cell.Minutes >= 0d;
+            }
+
+            if (current)
+            {
+                return ModernStepState.Current;
+            }
+
+            bool done = TimeOf(row, Schemas.RequestReport.ScrapTm).HasValue || Schemas.RequestReport.TemAnalysisRslt.Text(row).Length > 0;
+            return done ? ModernStepState.Completed : ModernStepState.Pending;
+        }
+
+        private static string Number(int value)
+        {
+            return value.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        private static int CompareRequestTimes(RequestFlow left, RequestFlow right)
+        {
+            DateTime? a = FirstTime(left.Rows, Schemas.RequestReport.ReqTm);
+            DateTime? b = FirstTime(right.Rows, Schemas.RequestReport.ReqTm);
+
+            if (a.HasValue != b.HasValue)
+            {
+                return a.HasValue ? -1 : 1;
+            }
+
+            int order = a.HasValue ? a.Value.CompareTo(b.Value) : 0;
+            return order != 0 ? order : string.CompareOrdinal(left.SerialNo, right.SerialNo);
+        }
+
+        private static int CompareLots(LotFlow left, LotFlow right)
+        {
+            if (left.Done != right.Done)
+            {
+                return left.Done ? 1 : -1;
+            }
+
+            int order = right.LongestMinutes.CompareTo(left.LongestMinutes);
+            return order != 0 ? order : string.CompareOrdinal(left.Key, right.Key);
+        }
+
+        internal static List<RequestFlow> Flows(IEnumerable<DataRow> rows, DateTime asOf)
+        {
+            List<RequestFlow> flows = new List<RequestFlow>();
+
+            foreach (KeyValuePair<string, List<DataRow>> request in GroupBy(rows, Schemas.RequestReport.ReqSerialNo))
+            {
+                flows.Add(FlowOf(request.Key, request.Value, asOf));
+            }
+
+            return flows;
+        }
+
+        internal static string SerialKey(DataRow row)
+        {
+            return KeyOf(row, Schemas.RequestReport.ReqSerialNo);
+        }
+
+        internal static RequestFlow FlowOf(string serialNo, List<DataRow> rows, DateTime asOf)
+        {
+            Field[] dates = Dates();
+            DateTime?[] times = new DateTime?[dates.Length];
+
+            for (int index = 0; index < dates.Length; index++)
+            {
+                times[index] = FirstTime(rows, dates[index]);
+            }
+
+            RequestFlow flow = new RequestFlow(serialNo, IsScrapped(rows));
+            List<KeyValuePair<string, List<DataRow>>> rounds = Rounds(rows);
+
+            for (int roundIndex = 0; roundIndex < rounds.Count; roundIndex++)
+            {
+                List<DataRow> members = new List<DataRow>(rounds[roundIndex].Value);
+                members.Sort(CompareSubs);
+                DateTime? roundStart = roundIndex == 0 ? times[CreatedDate] : RoundStart(rounds[roundIndex].Value);
+
+                foreach (DataRow row in members)
+                {
+                    StepCell[] cells = NewCells();
+
+                    DateTime? scrapped = TimeOf(row, Schemas.RequestReport.ScrapTm);
+
+                    if (flow.Rows.Count == 0)
+                    {
+                        LogisticsCells(times, flow.Scrapped, asOf, cells);
+                    }
+
+                    if (times[CreatedDate].HasValue)
+                    {
+                        ProcessCells(row, roundStart, scrapped.HasValue, asOf, cells);
+                    }
+
+                    if (scrapped.HasValue)
+                    {
+                        cells[ScrapStep] = Passed(scrapped);
+                    }
+
+                    flow.Add(row, cells);
+                }
+            }
+
+            return flow;
         }
 
         internal static Field[][] Jobs()
@@ -163,7 +441,7 @@ namespace Modern.Lab.Report
 
         internal static string TimeText(DateTime? time)
         {
-            return time.HasValue ? time.Value.ToString(StepTimeFormat, CultureInfo.InvariantCulture) : string.Empty;
+            return time.HasValue ? time.Value.ToString(TimeFormat, CultureInfo.InvariantCulture) : string.Empty;
         }
 
         internal static string SpanText(TimeSpan span)
@@ -195,32 +473,18 @@ namespace Modern.Lab.Report
                     : entity.ReqSerialNo.Text(row) + "\u001F" + entity.RemakeType.Text(row) + "\u001F" + wafer + "\u001F" + entity.SampleNm.Text(row);
         }
 
+        internal static string WaferKey(DataRow row)
+        {
+            RequestReportEntity entity = Schemas.RequestReport;
+            string wafer = entity.WfId.Text(row);
+            return wafer.Length == 0
+                    ? string.Empty
+                    : entity.ReqSerialNo.Text(row) + "\u001F" + entity.RemakeType.Text(row) + "\u001F" + wafer;
+        }
+
         internal static bool IsFail(DataRow row, Field judge)
         {
             return string.Equals(judge.Text(row), FailValue, StringComparison.Ordinal);
-        }
-
-        internal static bool IsFailed(DataRow row)
-        {
-            foreach (Field judge in Judges())
-            {
-                if (IsFail(row, judge))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        internal static bool IsPassed(DataRow row)
-        {
-            return !IsFailed(row) && Schemas.RequestReport.TemAnalysisRslt.Text(row).Length > 0;
-        }
-
-        internal static bool IsOpen(DataRow row)
-        {
-            return !IsFailed(row) && !IsPassed(row);
         }
 
         internal static List<KeyValuePair<string, List<DataRow>>> Rounds(IEnumerable<DataRow> rows)
@@ -233,7 +497,7 @@ namespace Modern.Lab.Report
             return rounds;
         }
 
-        internal static bool IsDone(List<DataRow> rows)
+        internal static bool IsScrapped(List<DataRow> rows)
         {
             if (rows.Count == 0)
             {
@@ -242,123 +506,13 @@ namespace Modern.Lab.Report
 
             foreach (DataRow row in rows)
             {
-                if (IsOpen(row))
-                {
-                    return false;
-                }
-            }
-
-            List<KeyValuePair<string, List<DataRow>>> rounds = Rounds(rows);
-
-            foreach (DataRow row in rounds[rounds.Count - 1].Value)
-            {
-                if (!IsPassed(row))
+                if (!TimeOf(row, Schemas.RequestReport.ScrapTm).HasValue)
                 {
                     return false;
                 }
             }
 
             return true;
-        }
-
-        internal static List<Position> Positions(List<DataRow> rows)
-        {
-            List<Position> positions = new List<Position>();
-
-            if (rows.Count == 0 || IsDone(rows))
-            {
-                return positions;
-            }
-
-            Field[] dates = Dates();
-            DateTime?[] times = new DateTime?[dates.Length];
-            int last = -1;
-
-            for (int index = 0; index < dates.Length; index++)
-            {
-                times[index] = FirstTime(rows, dates[index]);
-
-                if (times[index].HasValue)
-                {
-                    last = index;
-                }
-            }
-
-            if (!times[dates.Length - 1].HasValue)
-            {
-                int stage = Math.Min(last + 1, dates.Length - 1);
-                positions.Add(new Position(string.Empty, stage, StateWaiting, last >= 0 ? times[last] : null));
-                return positions;
-            }
-
-            List<KeyValuePair<string, List<DataRow>>> rounds = Rounds(rows);
-            Field[][] jobs = Jobs();
-
-            for (int roundIndex = 0; roundIndex < rounds.Count; roundIndex++)
-            {
-                List<DataRow> open = new List<DataRow>();
-
-                foreach (DataRow row in rounds[roundIndex].Value)
-                {
-                    if (IsOpen(row))
-                    {
-                        open.Add(row);
-                    }
-                }
-
-                if (open.Count == 0)
-                {
-                    continue;
-                }
-
-                int stage = TemStage;
-                DataRow at = open[0];
-
-                foreach (DataRow row in open)
-                {
-                    int current = StageOf(row);
-
-                    if (current < stage)
-                    {
-                        stage = current;
-                        at = row;
-                    }
-                }
-
-                Field[] job = jobs[stage - ExchangeStage];
-                string state = job[2].Text(at).Length > 0 ? StateNoResult
-                        : job[1].Text(at).Length > 0 ? StateRunning
-                        : StateWaiting;
-                DateTime? since = stage == ExchangeStage
-                        ? (roundIndex == 0 ? times[dates.Length - 1] : RoundStart(rounds[roundIndex].Value))
-                        : LatestOf(rounds[roundIndex].Value, jobs[stage - ExchangeStage - 1][2]);
-                positions.Add(new Position(rounds[roundIndex].Key, stage, state, since));
-            }
-
-            if (positions.Count == 0)
-            {
-                KeyValuePair<string, List<DataRow>> final = rounds[rounds.Count - 1];
-                positions.Add(new Position(final.Key, -1, StateEndedWithFail, LatestEnd(final.Value)));
-            }
-
-            return positions;
-        }
-
-        internal static int StageOf(DataRow row)
-        {
-            RequestReportEntity entity = Schemas.RequestReport;
-
-            if (entity.ExchangeEndTm.Text(row).Length == 0)
-            {
-                return ExchangeStage;
-            }
-
-            if (entity.PrepJudgeRslt.Text(row).Length == 0)
-            {
-                return PrepStage;
-            }
-
-            return entity.FibJudgeRslt.Text(row).Length == 0 ? FibStage : TemStage;
         }
 
         internal static DateTime? RoundStart(List<DataRow> rows)
@@ -386,30 +540,6 @@ namespace Modern.Lab.Report
             }
 
             return first;
-        }
-
-        internal static DateTime? LatestEnd(IEnumerable<DataRow> rows)
-        {
-            DateTime? latest = null;
-
-            foreach (Field[] job in Jobs())
-            {
-                latest = Later(latest, LatestOf(rows, job[2]));
-            }
-
-            return latest;
-        }
-
-        internal static DateTime? LatestOf(IEnumerable<DataRow> rows, Field field)
-        {
-            DateTime? latest = null;
-
-            foreach (DataRow row in rows)
-            {
-                latest = Later(latest, TimeOf(row, field));
-            }
-
-            return latest;
         }
 
         internal static DateTime? FirstTime(IEnumerable<DataRow> rows, Field field)
@@ -489,30 +619,153 @@ namespace Modern.Lab.Report
             return fails;
         }
 
-        private static ModernDataGridColumn ListColumn(string name, string caption, string bottom)
+        internal static List<DataRow> LiveRows(IEnumerable rows)
         {
-            ModernDataGridColumn column = new ModernDataGridColumn(name, caption);
-            column.Kind = GridColumnKind.Parts;
-            column.AllowFilter = false;
-            column.TextAlignment = GridTextAlignment.Left;
-            column.BottomLabel = bottom;
-            return column;
-        }
+            List<DataRow> live = new List<DataRow>();
 
-        private static int CompareLines(RequestLine left, RequestLine right)
-        {
-            if (left.Done != right.Done)
+            foreach (DataRow row in rows)
             {
-                return left.Done ? 1 : -1;
+                if (row.RowState != DataRowState.Deleted)
+                {
+                    live.Add(row);
+                }
             }
 
-            int order = right.LongestMinutes.CompareTo(left.LongestMinutes);
-            return order != 0 ? order : string.CompareOrdinal(left.SerialNo, right.SerialNo);
+            return live;
         }
 
-        private static DateTime? Later(DateTime? current, DateTime? candidate)
+        private static void LogisticsCells(DateTime?[] times, bool scrapped, DateTime asOf, StepCell[] cells)
         {
-            return candidate.HasValue && (!current.HasValue || candidate.Value > current.Value) ? candidate : current;
+            int waitingAt = -1;
+            DateTime? since = null;
+
+            if (!times[CreatedDate].HasValue && !scrapped)
+            {
+                int last = -1;
+
+                for (int index = 0; index < times.Length; index++)
+                {
+                    if (times[index].HasValue)
+                    {
+                        last = index;
+                    }
+                }
+
+                waitingAt = Math.Max(1, Math.Min(last + 1, CreatedDate));
+                since = last >= 0 ? times[last] : null;
+            }
+
+            for (int index = 1; index <= CreatedDate; index++)
+            {
+                if (times[index].HasValue)
+                {
+                    cells[index - 1] = Passed(times[index]);
+                }
+                else if (index == waitingAt)
+                {
+                    cells[index - 1] = Here(false, since, asOf);
+                }
+                else if (HasLater(times, index))
+                {
+                    cells[index - 1] = new StepCell(SkippedMark, string.Empty, -1d);
+                }
+            }
+        }
+
+        private static void ProcessCells(DataRow row, DateTime? roundStart, bool scrapped, DateTime asOf, StepCell[] cells)
+        {
+            Field[][] jobs = Jobs();
+            Field[] judges = Judges();
+            DateTime? previous = roundStart;
+
+            for (int index = 0; index < jobs.Length; index++)
+            {
+                int step = ExchangeStep + index;
+                DateTime? start = TimeOf(row, jobs[index][1]);
+                DateTime? end = TimeOf(row, jobs[index][2]);
+                Field judge = index == 0 ? null : judges[index - 1];
+                bool decided = judge == null ? end.HasValue : judge.Text(row).Length > 0;
+
+                if (decided)
+                {
+                    if (judge != null && IsFail(row, judge))
+                    {
+                        cells[step] = new StepCell(MarkedDate(FailedMark, end), FailColor, -1d);
+                        return;
+                    }
+
+                    cells[step] = Passed(end);
+                    previous = end.HasValue ? end : previous;
+                    continue;
+                }
+
+                if (end.HasValue)
+                {
+                    cells[step] = new StepCell(NoResultText, NoResultColor, -1d);
+                    return;
+                }
+
+                if (!scrapped)
+                {
+                    cells[step] = Here(start.HasValue, previous.HasValue ? previous : start, asOf);
+                }
+
+                return;
+            }
+        }
+
+        private static StepCell Passed(DateTime? time)
+        {
+            return new StepCell(MarkedDate(PassedMark, time), string.Empty, -1d);
+        }
+
+        private static StepCell Here(bool running, DateTime? since, DateTime asOf)
+        {
+            string mark = running ? RunningMark : WaitingMark;
+
+            if (!since.HasValue)
+            {
+                return new StepCell(mark, HereColor, 0d);
+            }
+
+            double minutes = Math.Max(0d, (asOf - since.Value).TotalMinutes);
+            return new StepCell(mark + " " + SpanText(TimeSpan.FromMinutes(minutes)), minutes > OverMinutes ? OverColor : HereColor, minutes);
+        }
+
+        private static string MarkedDate(string mark, DateTime? time)
+        {
+            return time.HasValue ? mark + " " + time.Value.ToString(TimeFormat, CultureInfo.InvariantCulture) : mark;
+        }
+
+        private static bool HasLater(DateTime?[] times, int index)
+        {
+            for (int later = index + 1; later < times.Length; later++)
+            {
+                if (times[later].HasValue)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static StepCell[] NewCells()
+        {
+            StepCell[] cells = new StepCell[StepColumns.Length];
+
+            for (int index = 0; index < cells.Length; index++)
+            {
+                cells[index] = StepCell.Empty;
+            }
+
+            return cells;
+        }
+
+        private static int CompareSubs(DataRow left, DataRow right)
+        {
+            Field sub = Schemas.RequestReport.ReqSubSerialNo;
+            return string.CompareOrdinal(sub.Text(left), sub.Text(right));
         }
 
         private static string KeyOf(DataRow row, Field field)
@@ -526,37 +779,103 @@ namespace Modern.Lab.Report
             return value == null || value == DBNull.Value ? string.Empty : value.ToString();
         }
 
-        internal sealed class Position
+        internal sealed class StepCell
         {
-            internal Position(string round, int stage, string state, DateTime? since)
+            internal static readonly StepCell Empty = new StepCell(string.Empty, string.Empty, -1d);
+
+            internal StepCell(string text, string color, double minutes)
             {
-                this.Round = round;
-                this.Stage = stage;
-                this.State = state;
-                this.Since = since;
+                this.Text = text;
+                this.Color = color;
+                this.Minutes = minutes;
             }
 
-            internal string Round { get; private set; }
+            internal string Text { get; private set; }
 
-            internal int Stage { get; private set; }
+            internal string Color { get; private set; }
 
-            internal string State { get; private set; }
+            internal double Minutes { get; private set; }
 
-            internal DateTime? Since { get; private set; }
+            internal bool Over
+            {
+                get { return this.Minutes > OverMinutes; }
+            }
+        }
+
+        internal sealed class RequestFlow
+        {
+            private readonly List<DataRow> rows = new List<DataRow>();
+            private readonly List<StepCell[]> cells = new List<StepCell[]>();
+
+            internal RequestFlow(string serialNo, bool scrapped)
+            {
+                this.SerialNo = serialNo;
+                this.Scrapped = scrapped;
+            }
+
+            internal string SerialNo { get; private set; }
+
+            internal bool Scrapped { get; private set; }
+
+            internal IList<DataRow> Rows
+            {
+                get { return this.rows; }
+            }
+
+            internal IList<StepCell[]> Cells
+            {
+                get { return this.cells; }
+            }
+
+            internal double LongestMinutes
+            {
+                get
+                {
+                    double longest = 0d;
+
+                    foreach (StepCell[] line in this.cells)
+                    {
+                        foreach (StepCell cell in line)
+                        {
+                            longest = Math.Max(longest, cell.Minutes);
+                        }
+                    }
+
+                    return longest;
+                }
+            }
+
+            internal bool Over
+            {
+                get
+                {
+                    foreach (StepCell[] line in this.cells)
+                    {
+                        foreach (StepCell cell in line)
+                        {
+                            if (cell.Over)
+                            {
+                                return true;
+                            }
+                        }
+                    }
+
+                    return false;
+                }
+            }
+
+            internal void Add(DataRow row, StepCell[] line)
+            {
+                this.rows.Add(row);
+                this.cells.Add(line);
+            }
         }
 
         internal sealed class FailCount
         {
-            private readonly List<string> subs = new List<string>();
-
             internal int Decided { get; private set; }
 
             internal int Failed { get; private set; }
-
-            internal IList<string> Subs
-            {
-                get { return this.subs; }
-            }
 
             internal void Add(DataRow row, Field judge)
             {
@@ -570,7 +889,6 @@ namespace Modern.Lab.Report
                 if (IsFail(row, judge))
                 {
                     this.Failed++;
-                    this.subs.Add(Schemas.RequestReport.ReqSubSerialNo.Text(row));
                 }
             }
 
@@ -582,12 +900,7 @@ namespace Modern.Lab.Report
                 foreach (DataRow row in rows)
                 {
                     decided = decided || judge.Text(row).Length > 0;
-
-                    if (IsFail(row, judge))
-                    {
-                        failed = true;
-                        this.subs.Add(Schemas.RequestReport.ReqSubSerialNo.Text(row));
-                    }
+                    failed = failed || IsFail(row, judge);
                 }
 
                 if (decided)
@@ -602,190 +915,75 @@ namespace Modern.Lab.Report
             }
         }
 
-        private sealed class RequestLine
+        internal sealed class LotFlow
         {
-            private readonly List<DataRow> rows;
-            private readonly List<Position> positions;
-            private readonly FailCount[] fails;
-            private readonly DateTime asOf;
-            private readonly DateTime? requested;
+            private readonly List<RequestFlow> requests = new List<RequestFlow>();
 
-            internal RequestLine(string serialNo, List<DataRow> rows, DateTime asOf)
+            internal LotFlow(string key, string lotId)
             {
-                RequestReportEntity entity = Schemas.RequestReport;
-                this.SerialNo = serialNo;
-                this.rows = rows;
-                this.asOf = asOf;
-                this.Lot = string.Empty;
+                this.Key = key;
+                this.LotId = lotId;
+            }
 
-                foreach (DataRow row in rows)
+            internal string Key { get; private set; }
+
+            internal string LotId { get; private set; }
+
+            internal List<RequestFlow> Requests
+            {
+                get { return this.requests; }
+            }
+
+            internal string FirstSerial
+            {
+                get { return this.requests.Count > 0 ? this.requests[0].SerialNo : string.Empty; }
+            }
+
+            internal bool Done
+            {
+                get
                 {
-                    if (this.Lot.Length == 0)
+                    foreach (RequestFlow flow in this.requests)
                     {
-                        this.Lot = entity.LotId.Text(row);
+                        if (!flow.Scrapped)
+                        {
+                            return false;
+                        }
                     }
-                }
 
-                this.Done = IsDone(rows);
-                this.positions = Positions(rows);
-                this.fails = FailsOf(rows);
-                this.requested = FirstTime(rows, entity.ReqTm);
-
-                foreach (Position position in this.positions)
-                {
-                    this.LongestMinutes = Math.Max(this.LongestMinutes, this.MinutesAt(position));
+                    return this.requests.Count > 0;
                 }
             }
 
-            internal string SerialNo { get; private set; }
-
-            internal string Lot { get; private set; }
-
-            internal bool Done { get; private set; }
-
-            internal double LongestMinutes { get; private set; }
-
-            internal GridCellParts NowParts()
+            internal bool Over
             {
-                GridCellParts parts = new GridCellParts();
-
-                if (this.Done)
+                get
                 {
-                    return parts.Note(StateDone);
+                    foreach (RequestFlow flow in this.requests)
+                    {
+                        if (flow.Over)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
                 }
-
-                for (int index = 0; index < this.positions.Count; index++)
-                {
-                    Position position = this.positions[index];
-
-                    if (index > 0)
-                    {
-                        parts.NewLine();
-                    }
-
-                    if (position.Round.Length > 0)
-                    {
-                        parts.Tag(position.Round, SemanticKind.Neutral);
-                    }
-
-                    if (position.Stage < 0)
-                    {
-                        parts.Mark(ModernStepState.Failed).Text(position.State, SemanticKind.Error);
-                        continue;
-                    }
-
-                    if (string.Equals(position.State, StateNoResult, StringComparison.Ordinal))
-                    {
-                        parts.Strong(StepNames[position.Stage]).Text(position.State, SemanticKind.Warning);
-                        continue;
-                    }
-
-                    parts.Mark(string.Equals(position.State, StateRunning, StringComparison.Ordinal) ? ModernStepState.Current : ModernStepState.Pending)
-                            .Strong(StepNames[position.Stage])
-                            .Text(position.State);
-                }
-
-                return parts;
             }
 
-            internal GridCellParts TimeParts(double longest)
+            internal double LongestMinutes
             {
-                GridCellParts parts = new GridCellParts();
-
-                if (this.Done)
+                get
                 {
-                    return parts;
-                }
+                    double longest = 0d;
 
-                for (int index = 0; index < this.positions.Count; index++)
-                {
-                    Position position = this.positions[index];
-
-                    if (index > 0)
+                    foreach (RequestFlow flow in this.requests)
                     {
-                        parts.NewLine();
+                        longest = Math.Max(longest, flow.LongestMinutes);
                     }
 
-                    if (!position.Since.HasValue)
-                    {
-                        parts.Note("–");
-                        continue;
-                    }
-
-                    double minutes = this.MinutesAt(position);
-                    parts.Text(SpanText(TimeSpan.FromMinutes(minutes))).Bar(longest > 0d ? minutes / longest : 0d);
+                    return longest;
                 }
-
-                return parts;
-            }
-
-            internal GridCellParts SinceParts()
-            {
-                GridCellParts parts = new GridCellParts();
-
-                if (!this.requested.HasValue)
-                {
-                    return parts.Note("–");
-                }
-
-                if (this.Done)
-                {
-                    DateTime? end = LatestOf(this.rows, Schemas.RequestReport.TemEndTm);
-                    return end.HasValue ? parts.Note(SpanText(end.Value - this.requested.Value)).Note("lead time") : parts.Note("–");
-                }
-
-                return parts.Text(SpanText(this.asOf - this.requested.Value));
-            }
-
-            internal GridCellParts LamellaParts()
-            {
-                RequestReportEntity entity = Schemas.RequestReport;
-                int made = 0;
-                int inFib = 0;
-
-                foreach (DataRow row in this.rows)
-                {
-                    if (entity.LamellaWfId.Text(row).Length > 0)
-                    {
-                        made++;
-                    }
-
-                    if (IsOpen(row) && entity.CreateTm.Text(row).Length > 0 && StageOf(row) == FibStage)
-                    {
-                        inFib++;
-                    }
-                }
-
-                string text = Number(made) + " / " + Number(inFib) + " / " + Number(this.rows.Count);
-                return this.Done ? new GridCellParts().Note(text) : new GridCellParts().Text(text);
-            }
-
-            internal GridCellParts FailParts(int index)
-            {
-                FailCount count = this.fails[index];
-                GridCellParts parts = new GridCellParts();
-
-                if (count.Failed == 0)
-                {
-                    return parts.Note("–");
-                }
-
-                if (this.Done)
-                {
-                    return parts.Note(Number(count.Failed)).Note(string.Join(", ", count.Subs));
-                }
-
-                return parts.Text(Number(count.Failed), SemanticKind.Error).Note(string.Join(", ", count.Subs));
-            }
-
-            private double MinutesAt(Position position)
-            {
-                return position.Since.HasValue ? Math.Max(0d, (this.asOf - position.Since.Value).TotalMinutes) : 0d;
-            }
-
-            private static string Number(int value)
-            {
-                return value.ToString("N0", CultureInfo.InvariantCulture);
             }
         }
     }

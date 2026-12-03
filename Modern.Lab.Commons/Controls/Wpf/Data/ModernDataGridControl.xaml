@@ -168,6 +168,53 @@
                 <EventSetter Event="MouseLeave" Handler="OnRowMouseStateChanged" />
             </Style>
 
+            <!-- 묶음 띠를 켠 그리드(RowBandMembers)의 행 — WPF 기본 행 템플릿(Aero2 그대로: 테두리 + 선택적 스크롤 격자 + 칸 ·
+                 세부 · 행 머리글)의 맨 위에 띠 칸 한 줄을 더했다(2026-12-02 처음 · 2026-12-03 표시 전용으로 다시). 띠(GridRowBandElement)는
+                 세로로만 스크롤해 가로 스크롤에도 제자리다. 띠가 없는 줄은 띠 칸의 높이가 0 이라 기본 행과 같다. 띠가 선 줄은 띠 높이만큼
+                 길어지므로 병합 오버레이 · 찾기 스크롤이 줄마다 띠 높이를 더해 자리를 센다. 띠를 켜지 않은 그리드는 위 기본 행 스타일 그대로다. -->
+            <Style x:Key="ModernGridBandRowStyle" TargetType="DataGridRow" BasedOn="{StaticResource ModernGridRowStyle}">
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="DataGridRow">
+                            <Border x:Name="DGR_Border"
+                                    BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}"
+                                    Background="{TemplateBinding Background}"
+                                    SnapsToDevicePixels="True">
+                                <SelectiveScrollingGrid>
+                                    <SelectiveScrollingGrid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </SelectiveScrollingGrid.ColumnDefinitions>
+                                    <SelectiveScrollingGrid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </SelectiveScrollingGrid.RowDefinitions>
+                                    <data:GridRowBandElement x:Name="PART_Band"
+                                                             Grid.Row="0"
+                                                             Grid.ColumnSpan="2"
+                                                             SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical" />
+                                    <DataGridCellsPresenter x:Name="PART_Cells"
+                                                            Grid.Row="1"
+                                                            Grid.Column="1"
+                                                            ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                            SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}" />
+                                    <DataGridDetailsPresenter Grid.Row="2"
+                                                              Grid.Column="1"
+                                                              Visibility="{TemplateBinding DetailsVisibility}"
+                                                              SelectiveScrollingGrid.SelectiveScrollingOrientation="{Binding AreRowDetailsFrozen, ConverterParameter={x:Static SelectiveScrollingOrientation.Vertical}, Converter={x:Static DataGrid.RowDetailsScrollingConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}" />
+                                    <DataGridRowHeader Grid.Row="1"
+                                                       Grid.RowSpan="2"
+                                                       SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical"
+                                                       Visibility="{Binding HeadersVisibility, ConverterParameter={x:Static DataGridHeadersVisibility.Row}, Converter={x:Static DataGrid.HeadersVisibilityConverter}, RelativeSource={RelativeSource AncestorType={x:Type DataGrid}}}" />
+                                </SelectiveScrollingGrid>
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+
             <!-- 그리드 셀/헤더 체크박스는 공용 파츠(Parts.GridCheckBoxStyle)를 쓴다 —
                  GridColumnFactory가 이 키로 리소스를 조회한다. -->
 

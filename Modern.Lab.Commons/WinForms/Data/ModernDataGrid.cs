@@ -59,6 +59,7 @@ namespace Modern.Lab.WinForms.Controls.Data
         private bool fallbackAllowFindPanel;
         private bool fallbackAlternatingRowColors;
         private bool fallbackAllowSorting;
+        private string fallbackRowBandMembers = string.Empty;
         private bool fallbackShowStatusBar;
         private string fallbackStatusText;
         private string fallbackStatusCountFormat;
@@ -1298,6 +1299,52 @@ namespace Modern.Lab.WinForms.Controls.Data
                 if (this.Wpf != null)
                 {
                     this.Wpf.AllowSorting = value;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 묶음 띠의 칸(2026-12-02 처음 · 2026-12-03 표시 전용으로 다시) — 쉼표로 나눠 바깥 묶음부터 적는다(예: <c>"LOT_ID"</c>). 보이는 순서에서
+        /// 그 값이 바뀌는 줄 위에 그 묶음의 띠(<see cref="RowBands"/>)가 선다. 비우면 띠가 없다. 띠는 표시 전용이라 선택 · 복사 · 엑셀 · 칸 필터 ·
+        /// 찾기 · 행 수는 받은 줄 그대로이고, 띠를 눌러도 줄 클릭이 되지 않는다. 셀 병합(<see cref="MergeKeyMember"/>)과 함께 써도 된다.
+        /// </summary>
+        [Category("Modern")]
+        [Description("Columns that group rows under a full-width band (comma-separated, outer group first) — empty means no bands")]
+        [DefaultValue("")]
+        public string RowBandMembers
+        {
+            get
+            {
+                return this.Wpf != null ? this.Wpf.RowBandMembers : this.fallbackRowBandMembers;
+            }
+            set
+            {
+                this.fallbackRowBandMembers = value ?? string.Empty;
+
+                if (this.Wpf != null)
+                {
+                    this.Wpf.RowBandMembers = this.fallbackRowBandMembers;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 묶음 띠의 내용 — <see cref="GridRowBand"/> 의 목록(묶음 칸의 값 · 이름 · 글자 · 알약 · 상태 막대 · 흐림). 화면이 줄을 보고 만들어 넣는다.
+        /// 표시 전용이다 — 선택 · 복사 · 엑셀 · 칸 필터는 받은 줄 그대로다.
+        /// </summary>
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public IEnumerable RowBands
+        {
+            get
+            {
+                return this.Wpf != null ? this.Wpf.RowBands : null;
+            }
+            set
+            {
+                if (this.Wpf != null)
+                {
+                    this.Wpf.RowBands = value;
                 }
             }
         }

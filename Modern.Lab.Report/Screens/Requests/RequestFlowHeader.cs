@@ -1,257 +1,278 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.Windows.Forms;
-using Modern.Lab.Controls.Wpf.Input;
 using Modern.Lab.Theming;
 using Modern.Lab.WinForms.Controls.Hosting;
-using Modern.Lab.WinForms.Controls.Input;
-using Modern.Lab.WinForms.Controls.Layout;
 using Modern.Lab.WinForms.Rendering;
 
 namespace Modern.Lab.Report
 {
-    internal sealed class RequestFlowHeader : ModernCardPanel
+    internal sealed class RequestFlowHeader : Panel
     {
-        internal const int FoldedHeight = 68;
-        private const int ExpandedHeight = 172;
-        private const int Side = 12;
-        private const int Top = 8;
-        private const int LineHeight = 22;
-        private const int LineGap = 4;
-        private const int BoxTop = 68;
-        private const int BoxHeight = 76;
-        private const int BoxGap = 6;
-        private const int ButtonWidth = 92;
-        private const int ButtonHeight = 24;
+        internal const int PanelHeight = 80;
+        private const int CardGap = 8;
+        private const int Pad = 10;
+        private const int Radius = 8;
+        private const int BarHeight = 4;
         private const string Separator = " · ";
-        private const string Arrow = "  ›  ";
 
-        private static readonly Font SmallFont = ModernFonts.Create(10d, false, FontStyle.Regular);
-        private static readonly Font NumberFont = ModernFonts.Create(18d, true, FontStyle.Regular);
-        private static readonly string[] FailNames = { "Chip fail", "Lamella fail", "Analysis fail" };
+        private static readonly Font NumberFont = ModernFonts.Create(16d, true, FontStyle.Regular);
+        private static readonly Font SmallFont = ModernFonts.Create(9d, false, FontStyle.Regular);
+        private static readonly string[] FailLabels = { "chip fail", "lamella fail", "analysis fail" };
 
-        private readonly ModernButton toggle = new ModernButton();
-        private RequestFlowKpi kpi;
-        private DateTime? updated;
-        private bool expanded;
+        private readonly Card[] cards = new Card[RequestFlowKpi.Captions.Length];
 
         internal RequestFlowHeader()
         {
             this.DoubleBuffered = true;
-            this.toggle.Kind = ButtonKind.Subtle;
-            this.toggle.Text = "Show flow";
-            this.toggle.Click += this.OnToggleClick;
-            this.Controls.Add(this.toggle);
+
+            for (int step = 0; step < this.cards.Length; step++)
+            {
+                this.cards[step] = new Card(RequestFlowKpi.Captions[step]);
+            }
+
+            this.Clear();
         }
 
-        internal void Show(RequestFlowKpi value, DateTime asOf)
+        internal void Show(RequestFlowKpi kpi)
         {
-            this.kpi = value;
-            this.updated = asOf;
+            int requests = kpi.Requests;
+
+            for (int step = 0; step < this.cards.Length; step++)
+            {
+                Card card = this.cards[step];
+                int reached = kpi.RequestsReached(step);
+                int now = kpi.RequestsHere(step);
+                int over = kpi.RequestsOver(step);
+                int failed = kpi.Failed(step);
+                card.Value = Number(reached);
+                card.Total = "/ " + Number(requests);
+                card.Percent = requests > 0 ? Number((int)Math.Round(reached * 100d / requests, MidpointRounding.AwayFromZero)) + "%" : string.Empty;
+                card.Share = requests > 0 ? (double)reached / requests : 0d;
+                card.Warning = over > 0;
+                card.Fail = failed > 0 ? Number(failed) + " " + FailLabels[step - RequestFlowKpi.PrepStep] : string.Empty;
+                card.Notes.Clear();
+
+                if (now > 0)
+                {
+                    card.Notes.Add(new Note(Number(now) + " now", NoteKind.Plain));
+                }
+
+                if (over > 0)
+                {
+                    card.Notes.Add(new Note(Number(over) + " over " + Number(RequestFlowRows.OverHours / 24) + "d", NoteKind.Warning));
+                }
+            }
+
             this.Invalidate();
         }
 
         internal void Clear()
         {
-            this.kpi = null;
-            this.updated = null;
-            this.Invalidate();
-        }
+            foreach (Card card in this.cards)
+            {
+                card.Value = "–";
+                card.Total = string.Empty;
+                card.Percent = string.Empty;
+                card.Share = 0d;
+                card.Warning = false;
+                card.Fail = string.Empty;
+                card.Notes.Clear();
+            }
 
-        protected override void OnLayout(LayoutEventArgs levent)
-        {
-            base.OnLayout(levent);
-            int width = this.Px(ButtonWidth);
-            int height = this.Px(ButtonHeight);
-            this.toggle.SetBounds(this.ClientSize.Width - this.Px(Side) - width, this.Px(Top) - this.Px(1), width, height);
+            this.Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             Graphics graphics = e.Graphics;
-            int left = this.Px(Side);
-            int right = this.toggle.Left - this.Px(Side);
-            int lineHeight = this.Px(LineHeight);
-            string updatedText = this.updated.HasValue ? "Updated " + RequestFlowRows.TimeText(this.updated) : string.Empty;
-            Size updatedSize = TextRenderer.MeasureText(graphics, updatedText, ModernFonts.Body, Size.Empty, TextFormatFlags.NoPadding);
-            right -= updatedText.Length > 0 ? updatedSize.Width : 0;
-            this.DrawText(graphics, updatedText, ModernFonts.Body, ModernTheme.TextSecondary, new Rectangle(right, this.Px(Top), updatedSize.Width, lineHeight));
-            this.DrawFlowLine(graphics, new Rectangle(left, this.Px(Top), Math.Max(0, right - left - this.Px(Side)), lineHeight));
-            this.DrawTitleLine(graphics, new Rectangle(left, this.Px(Top + LineHeight + LineGap), this.ClientSize.Width - (left * 2), lineHeight));
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            int gap = this.Px(CardGap);
+            int width = Math.Max(0, (this.ClientSize.Width - (gap * (this.cards.Length - 1))) / this.cards.Length);
+            int x = 0;
 
-            if (this.expanded)
+            foreach (Card card in this.cards)
             {
-                this.DrawBoxes(graphics, new Rectangle(left, this.Px(BoxTop), this.ClientSize.Width - (left * 2), this.Px(BoxHeight)));
+                this.DrawCard(graphics, card, new Rectangle(x, 0, width, this.ClientSize.Height - 1));
+                x += width + gap;
             }
         }
 
-        private void OnToggleClick(object sender, EventArgs e)
+        protected override void OnResize(EventArgs eventargs)
         {
-            this.expanded = !this.expanded;
-            this.toggle.Text = this.expanded ? "Hide flow" : "Show flow";
-            this.Height = this.Px(this.expanded ? ExpandedHeight : FoldedHeight);
+            base.OnResize(eventargs);
             this.Invalidate();
         }
 
-        private void DrawFlowLine(Graphics graphics, Rectangle bounds)
+        private void DrawCard(Graphics graphics, Card card, Rectangle bounds)
         {
-            int x = bounds.Left;
-
-            for (int stage = 0; stage < RequestFlowRows.StageCount; stage++)
-            {
-                string value = this.kpi == null ? "–"
-                        : stage == 0 ? Number(this.kpi.Open) + " open"
-                        : Number(this.kpi.NowAt(stage));
-                x = this.DrawSegment(graphics, RequestFlowRows.StepNames[stage] + " ", ModernFonts.Body, ModernTheme.TextSecondary, x, bounds);
-                x = this.DrawSegment(graphics, value, ModernFonts.BodyStrong, ModernTheme.TextPrimary, x, bounds);
-                x = this.DrawSegment(graphics, Arrow, ModernFonts.Body, ModernTheme.TextSecondary, x, bounds);
-            }
-
-            x = this.DrawSegment(graphics, "Done ", ModernFonts.Body, ModernTheme.TextSecondary, x, bounds);
-            x = this.DrawSegment(
-                    graphics,
-                    this.kpi == null ? "–" : Number(this.kpi.DoneRequests) + " of " + Number(this.kpi.Received),
-                    ModernFonts.BodyStrong,
-                    ModernTheme.TextPrimary,
-                    x,
-                    bounds);
-            x += this.Px(Side * 2);
-
-            for (int index = 0; index < FailNames.Length; index++)
-            {
-                int failed = this.kpi == null ? 0 : this.kpi.Failed(index);
-                x = this.DrawSegment(graphics, (index > 0 ? Separator : string.Empty) + FailNames[index] + " ", ModernFonts.Body, ModernTheme.TextSecondary, x, bounds);
-                x = this.DrawSegment(
-                        graphics,
-                        this.kpi == null ? "–" : Number(failed),
-                        ModernFonts.BodyStrong,
-                        failed > 0 ? ModernTheme.RequiredRed : ModernTheme.TextPrimary,
-                        x,
-                        bounds);
-            }
-        }
-
-        private void DrawTitleLine(Graphics graphics, Rectangle bounds)
-        {
-            int x = this.DrawSegment(graphics, "Needs attention", ModernFonts.BodyLargeStrong, ModernTheme.TextPrimary, bounds.Left, bounds);
-
-            if (this.kpi == null)
+            if (bounds.Width <= 0 || bounds.Height <= 0)
             {
                 return;
             }
 
-            x = this.DrawSegment(graphics, Separator + Number(this.kpi.Open) + " open", ModernFonts.Body, ModernTheme.TextSecondary, x, bounds);
-            this.DrawSegment(
-                    graphics,
-                    Separator + Number(this.kpi.WithFail) + " with a fail",
-                    ModernFonts.Body,
-                    this.kpi.WithFail > 0 ? ModernTheme.RequiredRed : ModernTheme.TextSecondary,
-                    x,
-                    bounds);
+            Color fill = card.Warning ? Token("Brush.WarningBackground", ModernTheme.SurfaceAlt) : ModernTheme.Surface;
+            Color edge = card.Warning ? Token("Brush.WarningText", ModernTheme.Border) : ModernTheme.BorderSubtle;
+
+            using (GraphicsPath path = Rounded(bounds, this.Px(Radius)))
+            using (SolidBrush brush = new SolidBrush(fill))
+            using (Pen pen = new Pen(edge))
+            {
+                graphics.FillPath(brush, path);
+                graphics.DrawPath(pen, path);
+            }
+
+            int pad = this.Px(Pad);
+            int left = bounds.Left + pad;
+            int inner = Math.Max(0, bounds.Width - (pad * 2));
+            int top = bounds.Top + this.Px(7);
+            int titleHeight = this.Px(16);
+            Size percentSize = card.Percent.Length > 0 ? TextRenderer.MeasureText(graphics, card.Percent, SmallFont, Size.Empty, TextFormatFlags.NoPadding) : Size.Empty;
+
+            DrawText(graphics, card.Title, ModernFonts.BodyStrong, ModernTheme.TextPrimary,
+                    new Rectangle(left, top, Math.Max(0, inner - percentSize.Width - this.Px(4)), titleHeight), TextFormatFlags.Left);
+
+            if (percentSize.Width > 0)
+            {
+                DrawText(graphics, card.Percent, SmallFont, ModernTheme.TextSecondary,
+                        new Rectangle(left + inner - percentSize.Width, top, percentSize.Width, titleHeight), TextFormatFlags.Left);
+            }
+
+            int numberTop = top + titleHeight;
+            int numberHeight = this.Px(26);
+            Size numberSize = TextRenderer.MeasureText(graphics, card.Value, NumberFont, Size.Empty, TextFormatFlags.NoPadding);
+            DrawText(graphics, card.Value, NumberFont, ModernTheme.TextPrimary, new Rectangle(left, numberTop, Math.Min(inner, numberSize.Width), numberHeight), TextFormatFlags.Left);
+
+            if (card.Total.Length > 0)
+            {
+                int totalLeft = left + numberSize.Width + this.Px(4);
+                DrawText(graphics, card.Total, ModernFonts.Body, ModernTheme.TextSecondary,
+                        new Rectangle(totalLeft, numberTop + this.Px(2), Math.Max(0, left + inner - totalLeft), numberHeight), TextFormatFlags.Left);
+            }
+
+            Rectangle bar = new Rectangle(left, numberTop + numberHeight + this.Px(3), inner, this.Px(BarHeight));
+            this.DrawBar(graphics, card, bar);
+            this.DrawNotes(graphics, card, new Rectangle(left, bar.Bottom + this.Px(4), inner, this.Px(16)));
         }
 
-        private void DrawBoxes(Graphics graphics, Rectangle bounds)
+        private void DrawBar(Graphics graphics, Card card, Rectangle bar)
         {
-            int count = RequestFlowRows.StageCount + FailNames.Length + 1;
-            int gap = this.Px(BoxGap);
-            int width = Math.Max(0, (bounds.Width - (gap * (count - 1))) / count);
+            if (bar.Width <= 0)
+            {
+                return;
+            }
+
+            using (SolidBrush track = new SolidBrush(ModernTheme.BorderSubtle))
+            using (SolidBrush brush = new SolidBrush(ModernTheme.Accent))
+            {
+                graphics.FillRectangle(track, bar);
+                graphics.FillRectangle(brush, new Rectangle(bar.Left, bar.Top, (int)Math.Round(bar.Width * Math.Max(0d, Math.Min(1d, card.Share))), bar.Height));
+            }
+        }
+
+        private void DrawNotes(Graphics graphics, Card card, Rectangle bounds)
+        {
+            int right = bounds.Right;
+
+            if (card.Fail.Length > 0)
+            {
+                int failWidth = Math.Min(Measure(graphics, card.Fail), bounds.Width);
+                DrawText(graphics, card.Fail, SmallFont, Token("Brush.ErrorText", ModernTheme.RequiredRed),
+                        new Rectangle(bounds.Right - failWidth, bounds.Top, failWidth, bounds.Height), TextFormatFlags.Left);
+                right = bounds.Right - failWidth - this.Px(6);
+            }
+
+            int ellipsis = Measure(graphics, "…");
+            int gap = this.Px(3);
+            int total = 0;
+
+            for (int index = 0; index < card.Notes.Count; index++)
+            {
+                total += (index > 0 ? Measure(graphics, Separator) : 0) + Measure(graphics, card.Notes[index].Text);
+            }
+
+            int limit = bounds.Left + total <= right ? right : right - ellipsis - gap;
             int x = bounds.Left;
 
-            for (int stage = 0; stage < RequestFlowRows.StageCount; stage++)
+            for (int index = 0; index < card.Notes.Count; index++)
             {
-                string number = this.kpi == null ? "–" : Number(stage == 0 ? this.kpi.Open : this.kpi.NowAt(stage));
-                string first = this.kpi == null ? string.Empty
-                        : stage == 0 ? "of " + Number(this.kpi.Received) + " open"
-                        : "done " + Number(this.kpi.DoneAt(stage));
-                string second = this.kpi == null || stage == 0 ? string.Empty : "med " + this.kpi.MedianAt(stage);
-                this.DrawBox(graphics, new Rectangle(x, bounds.Top, width, bounds.Height), RequestFlowRows.StepNames[stage], number, ModernTheme.TextPrimary, first, second);
-                x += width + gap;
-            }
+                Note note = card.Notes[index];
+                string separator = index > 0 ? Separator : string.Empty;
+                int separatorWidth = separator.Length > 0 ? Measure(graphics, separator) : 0;
+                int width = Measure(graphics, note.Text);
+                Color color = note.Kind == NoteKind.Warning ? Token("Brush.WarningText", ModernTheme.TextSecondary) : ModernTheme.TextSecondary;
 
-            for (int index = 0; index < FailNames.Length; index++)
-            {
-                int failed = this.kpi == null ? 0 : this.kpi.Failed(index);
-                this.DrawBox(
-                        graphics,
-                        new Rectangle(x, bounds.Top, width, bounds.Height),
-                        FailNames[index],
-                        this.kpi == null ? "–" : Number(failed),
-                        failed > 0 ? ModernTheme.RequiredRed : ModernTheme.TextPrimary,
-                        this.kpi == null ? string.Empty : "pass " + this.kpi.Rate(index),
-                        string.Empty);
-                x += width + gap;
-            }
+                if (x + separatorWidth + width <= limit)
+                {
+                    DrawText(graphics, separator, SmallFont, ModernTheme.TextSecondary, new Rectangle(x, bounds.Top, separatorWidth, bounds.Height), TextFormatFlags.Left);
+                    DrawText(graphics, note.Text, SmallFont, color, new Rectangle(x + separatorWidth, bounds.Top, width, bounds.Height), TextFormatFlags.Left);
+                    x += separatorWidth + width;
+                    continue;
+                }
 
-            this.DrawBox(
-                    graphics,
-                    new Rectangle(x, bounds.Top, width, bounds.Height),
-                    "Done",
-                    this.kpi == null ? "–" : Number(this.kpi.DoneRequests),
-                    ModernTheme.TextPrimary,
-                    this.kpi == null ? string.Empty : "of " + Number(this.kpi.Received) + Separator + "lead " + this.kpi.LeadMedian(),
-                    this.kpi == null ? string.Empty : "median · n=" + Number(this.kpi.LeadCount));
+                int end = x + separatorWidth + width;
 
-            if (this.kpi != null && this.kpi.Reversed > 0)
-            {
-                this.DrawText(
-                        graphics,
-                        "Dates out of order " + Number(this.kpi.Reversed),
-                        SmallFont,
-                        ModernTheme.TextSecondary,
-                        new Rectangle(bounds.Left, bounds.Bottom + this.Px(LineGap), bounds.Width, this.Px(LineHeight)));
+                if (end + ellipsis <= right)
+                {
+                    DrawText(graphics, separator, SmallFont, ModernTheme.TextSecondary, new Rectangle(x, bounds.Top, separatorWidth, bounds.Height), TextFormatFlags.Left);
+                    DrawText(graphics, note.Text, SmallFont, color, new Rectangle(x + separatorWidth, bounds.Top, width, bounds.Height), TextFormatFlags.Left);
+                    DrawText(graphics, "…", SmallFont, ModernTheme.TextSecondary,
+                            new Rectangle(end + Math.Min(gap, right - end - ellipsis), bounds.Top, ellipsis, bounds.Height), TextFormatFlags.Left);
+                    return;
+                }
+
+                int cut = Math.Min(width - 1, right - x - separatorWidth);
+
+                if (cut >= ellipsis)
+                {
+                    DrawText(graphics, separator, SmallFont, ModernTheme.TextSecondary, new Rectangle(x, bounds.Top, separatorWidth, bounds.Height), TextFormatFlags.Left);
+                    DrawText(graphics, note.Text, SmallFont, color, new Rectangle(x + separatorWidth, bounds.Top, cut, bounds.Height), TextFormatFlags.Left);
+                }
+                else if (right - x >= ellipsis)
+                {
+                    DrawText(graphics, "…", SmallFont, ModernTheme.TextSecondary,
+                            new Rectangle(x + Math.Min(gap, right - x - ellipsis), bounds.Top, ellipsis, bounds.Height), TextFormatFlags.Left);
+                }
+
+                return;
             }
         }
 
-        private void DrawBox(Graphics graphics, Rectangle bounds, string title, string number, Color numberColor, string first, string second)
+        private static int Measure(Graphics graphics, string text)
         {
-            using (SolidBrush fill = new SolidBrush(ModernTheme.SurfaceAlt))
-            using (Pen border = new Pen(ModernTheme.BorderSubtle))
-            {
-                graphics.FillRectangle(fill, bounds);
-                graphics.DrawRectangle(border, bounds.Left, bounds.Top, bounds.Width - 1, bounds.Height - 1);
-            }
-
-            int pad = this.Px(6);
-            int y = bounds.Top + this.Px(4);
-            int inner = Math.Max(0, bounds.Width - (pad * 2));
-            this.DrawText(graphics, title, SmallFont, ModernTheme.TextSecondary, new Rectangle(bounds.Left + pad, y, inner, this.Px(16)));
-            y += this.Px(16);
-            this.DrawText(graphics, number, NumberFont, numberColor, new Rectangle(bounds.Left + pad, y, inner, this.Px(26)));
-            y += this.Px(26);
-            this.DrawText(graphics, first, SmallFont, ModernTheme.TextSecondary, new Rectangle(bounds.Left + pad, y, inner, this.Px(14)));
-            y += this.Px(14);
-            this.DrawText(graphics, second, SmallFont, ModernTheme.TextSecondary, new Rectangle(bounds.Left + pad, y, inner, this.Px(14)));
+            return TextRenderer.MeasureText(graphics, text, SmallFont, Size.Empty, TextFormatFlags.NoPadding).Width;
         }
 
-        private int DrawSegment(Graphics graphics, string text, Font font, Color color, int x, Rectangle bounds)
-        {
-            if (string.IsNullOrEmpty(text) || x >= bounds.Right)
-            {
-                return x;
-            }
-
-            Size size = TextRenderer.MeasureText(graphics, text, font, Size.Empty, TextFormatFlags.NoPadding);
-            int width = Math.Min(size.Width, bounds.Right - x);
-            this.DrawText(graphics, text, font, color, new Rectangle(x, bounds.Top, width, bounds.Height));
-            return x + size.Width;
-        }
-
-        private void DrawText(Graphics graphics, string text, Font font, Color color, Rectangle bounds)
+        private static void DrawText(Graphics graphics, string text, Font font, Color color, Rectangle bounds, TextFormatFlags align)
         {
             if (string.IsNullOrEmpty(text) || bounds.Width <= 0)
             {
                 return;
             }
 
-            TextRenderer.DrawText(
-                    graphics,
-                    text,
-                    font,
-                    bounds,
-                    color,
-                    TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            TextRenderer.DrawText(graphics, text, font, bounds, color,
+                    align | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        }
+
+        private static GraphicsPath Rounded(Rectangle bounds, int radius)
+        {
+            int diameter = Math.Max(1, radius * 2);
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180f, 90f);
+            path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270f, 90f);
+            path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0f, 90f);
+            path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90f, 90f);
+            path.CloseFigure();
+            return path;
+        }
+
+        private static Color Token(string key, Color fallback)
+        {
+            return ModernTokenColors.Get(key, fallback);
         }
 
         private int Px(int logical)
@@ -262,6 +283,54 @@ namespace Modern.Lab.Report
         private static string Number(int value)
         {
             return value.ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        private enum NoteKind
+        {
+            Plain,
+            Warning
+        }
+
+        private sealed class Note
+        {
+            internal Note(string text, NoteKind kind)
+            {
+                this.Text = text;
+                this.Kind = kind;
+            }
+
+            internal string Text { get; private set; }
+
+            internal NoteKind Kind { get; private set; }
+        }
+
+        private sealed class Card
+        {
+            private readonly List<Note> notes = new List<Note>();
+
+            internal Card(string title)
+            {
+                this.Title = title;
+            }
+
+            internal string Title { get; private set; }
+
+            internal string Value { get; set; }
+
+            internal string Total { get; set; }
+
+            internal string Percent { get; set; }
+
+            internal double Share { get; set; }
+
+            internal bool Warning { get; set; }
+
+            internal string Fail { get; set; }
+
+            internal List<Note> Notes
+            {
+                get { return this.notes; }
+            }
         }
     }
 }

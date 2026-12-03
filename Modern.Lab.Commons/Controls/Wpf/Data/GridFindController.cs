@@ -128,6 +128,9 @@ namespace Modern.Lab.Controls.Wpf.Data
         }
 
         private readonly DataGrid grid;
+
+        // 줄 위의 묶음 띠 높이(2026-12-03) — 띠가 선 줄은 그만큼 길어 찾은 줄의 자리에 더한다. 그리드가 넣고, 없으면 띠가 없는 그리드다.
+        internal Func<int, double> RowBandHeightAbove;
         private readonly FrameworkElement resourceSource;
         private readonly Func<IList<ModernDataGridColumn>> definitionsGetter;
 
@@ -1208,6 +1211,24 @@ namespace Modern.Lab.Controls.Wpf.Data
         // 제자리에 있는 것처럼 보였다(2026-10-30 측정). 찾기 이동에만 쓰고 키보드·마우스의 최소 스크롤 규칙은 그대로다.
         // 행 높이가 고정이라 위치는 "행 번호 × 행 높이"로 계산한다(병합 오버레이와 같은 전제). 줄 높이가 내용에 맞춰 늘거나(조각 칸)
         // 줄 펼침이 있는 그리드는 그 전제가 깨지므로 가운데 맞춤을 건너뛰고 ScrollIntoView 만 한다.
+        // 찾은 줄까지의 띠 높이 합(그 줄 위의 띠 포함) — 띠가 없으면 0.
+        private double BandsThrough(int rowIndex)
+        {
+            if (this.RowBandHeightAbove == null)
+            {
+                return 0d;
+            }
+
+            double sum = 0d;
+
+            for (int index = 0; index <= rowIndex; index++)
+            {
+                sum += this.RowBandHeightAbove(index);
+            }
+
+            return sum;
+        }
+
         private void ScrollToMatch(FindMatch match)
         {
             ScrollViewer viewer = this.FindScrollViewer();
@@ -1216,7 +1237,7 @@ namespace Modern.Lab.Controls.Wpf.Data
             if (viewer != null && !double.IsNaN(rowHeight) && rowHeight > 0d && viewer.ViewportHeight > 0d
                     && this.grid.RowDetailsTemplate == null)
             {
-                double rowTop = match.RowIndex * rowHeight;
+                double rowTop = (match.RowIndex * rowHeight) + this.BandsThrough(match.RowIndex);
                 double top = viewer.VerticalOffset;
                 double bottom = top + viewer.ViewportHeight;
                 double edge = edgeRows * rowHeight;
