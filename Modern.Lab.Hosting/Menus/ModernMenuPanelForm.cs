@@ -555,29 +555,76 @@ namespace Modern.Lab.Hosting.Menus
         // 덮을 자리 — 셸 창의 보이는 사각형(작업 영역 안). 그 폭 · 높이가 원 크기(LooseSizeDip)보다 작으면 모자란 변만 셸 가운데 기준으로
         // 원 크기까지 넓힌다 — 좁은 셸에서 고리가 줄어 이름이 잘리지 않게 한다(넓힌 자리는 셸 밖 화면까지 덮는다). 셸을 모르거나 셸이 화면
         // 밖이면 마우스 둘레의 원 크기 사각형만 덮는다(작업 영역 전체를 덮지 않는다). 모든 좌표는 이 프로세스의 배율 인식 기준 화면 좌표다.
+        // 원 크기의 화면 픽셀은 패널이 놓일 모니터(작업 영역을 고른 그 모니터) 기준으로 LooseSize 가 정한다.
         private Rectangle OverlayBounds(WindowHandle frame, Point cursor)
         {
             Rectangle shell = frame != null ? VisibleBounds(frame.Handle) : Rectangle.Empty;
-            int size = LooseSizeDip * Math.Max(96, ScreenDpi.Of(this)) / 96;
 
             if (shell.Width > 0 && shell.Height > 0)
             {
-                Rectangle shellArea = Screen.FromRectangle(shell).WorkingArea;
+                Screen shellScreen = Screen.FromRectangle(shell);
+                Rectangle shellArea = shellScreen.WorkingArea;
                 Rectangle visible = Rectangle.Intersect(shell, shellArea);
 
                 if (visible.Width > 0 && visible.Height > 0)
                 {
-                    return GrowWithin(visible, size, shellArea);
+                    return GrowWithin(visible, this.LooseSize(shellScreen), shellArea);
                 }
             }
 
-            Rectangle area = Screen.FromPoint(cursor).WorkingArea;
+            Screen screen = Screen.FromPoint(cursor);
+            int size = this.LooseSize(screen);
+            Rectangle area = screen.WorkingArea;
             Rectangle loose = new Rectangle(cursor.X - (size / 2), cursor.Y - (size / 2), size, size);
 
             loose.X = Math.Max(area.Left, Math.Min(loose.X, area.Right - loose.Width));
             loose.Y = Math.Max(area.Top, Math.Min(loose.Y, area.Bottom - loose.Height));
 
             return Rectangle.Intersect(loose, area);
+        }
+
+        // 원 크기(LooseSizeDip)를 screen 모니터에 놓일 패널의 화면 픽셀로 바꾼다.
+        private int LooseSize(Screen screen)
+        {
+            return LooseSizeDip * MonitorDpi(screen.Bounds, Math.Max(96, ScreenDpi.Of(this))) / 96;
+        }
+
+        // 패널이 놓일 모니터(monitorBounds = 그 모니터의 화면 사각형)에서 원 크기를 화면 픽셀로 바꿀 때 쓰는 배율. 모니터마다 배율을 따로
+        // 받는 프로세스(모니터별 배율 인식)에서만 그 모니터의 배율이다 — 공용 경로의 값(common)은 그런 프로세스에서 주 모니터 쪽 배율이라
+        // 배율이 다른 모니터에서 맞지 않고, 셸 창의 배율은 셸이 두 모니터에 걸치거나 셸 창만 배율 인식이 다르면 패널이 놓일 모니터와
+        // 어긋난다(코덱스 검토 2026-12-04). 그 밖의 프로세스 · 조회 실패 · 조회 함수가 없는 Windows(8.1 이전)는 공용 경로의 값 그대로다.
+        private static int MonitorDpi(Rectangle monitorBounds, int common)
+        {
+            try
+            {
+                int awareness;
+
+                if (GetProcessDpiAwareness(IntPtr.Zero, out awareness) != 0 || awareness != ProcessPerMonitorDpiAware)
+                {
+                    return common;
+                }
+
+                NativeRect bounds;
+                bounds.Left = monitorBounds.Left;
+                bounds.Top = monitorBounds.Top;
+                bounds.Right = monitorBounds.Right;
+                bounds.Bottom = monitorBounds.Bottom;
+
+                IntPtr monitor = MonitorFromRect(ref bounds, MonitorDefaultToNull);
+                uint dpiX;
+                uint dpiY;
+
+                if (monitor == IntPtr.Zero || GetDpiForMonitor(monitor, MdtEffectiveDpi, out dpiX, out dpiY) != 0 || dpiX == 0)
+                {
+                    return common;
+                }
+
+                return Math.Max(96, (int)dpiX);
+            }
+            catch (Exception failure) when (failure is DllNotFoundException || failure is EntryPointNotFoundException)
+            {
+                return common;
+            }
         }
 
         // 작업 영역 안에 든 사각형의 폭 · 높이를 least 까지 늘린다 — 작업 영역의 같은 변을 넘지 않고, 이미 그보다 큰 변은 그대로다.
@@ -723,6 +770,12 @@ namespace Modern.Lab.Hosting.Menus
 
         private const uint GwOwner = 4;
 
+        private const int ProcessPerMonitorDpiAware = 2;
+
+        private const uint MonitorDefaultToNull = 0;
+
+        private const int MdtEffectiveDpi = 0;
+
         [StructLayout(LayoutKind.Sequential)]
         private struct NativeRect
         {
@@ -767,6 +820,15 @@ namespace Modern.Lab.Hosting.Menus
 
         [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetProcessDpiAwareness(IntPtr process, out int awareness);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromRect(ref NativeRect rect, uint flags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
 
         // Show(owner) 에 넘기는 창 핸들 — 셸 창이 WinForms 폼이 아니어도 패널이 그 창에 딸린다.
         private sealed class WindowHandle : IWin32Window
