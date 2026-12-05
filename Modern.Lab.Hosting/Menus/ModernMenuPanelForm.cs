@@ -590,9 +590,11 @@ namespace Modern.Lab.Hosting.Menus
         }
 
         // 패널이 놓일 모니터(monitorBounds = 그 모니터의 화면 사각형)에서 원 크기를 화면 픽셀로 바꿀 때 쓰는 배율. 모니터마다 배율을 따로
-        // 받는 프로세스(모니터별 배율 인식)에서만 그 모니터의 배율이다 — 공용 경로의 값(common)은 그런 프로세스에서 주 모니터 쪽 배율이라
-        // 배율이 다른 모니터에서 맞지 않고, 셸 창의 배율은 셸이 두 모니터에 걸치거나 셸 창만 배율 인식이 다르면 패널이 놓일 모니터와
-        // 어긋난다(코덱스 검토 2026-12-04). 그 밖의 프로세스 · 조회 실패 · 조회 함수가 없는 Windows(8.1 이전)는 공용 경로의 값 그대로다.
+        // 받는 프로세스(모니터별 배율 인식)에서는 공용 경로의 값(common)과 그 모니터의 배율 가운데 큰 쪽이다 — 그런 프로세스에서 WPF 가
+        // 그 모니터의 배율로 그리는지 시스템 배율로 그리는지는 호스트 설정(Switch.System.Windows.DoNotScaleForDpiChanges)에 달려 있어,
+        // 어느 쪽이어도 원 크기가 모자라지 않게 한다. 크게 잡힌 쪽에서는 패널만 넓어지고 메뉴는 축척 1 을 넘지 않는다. 셸 창의 배율은
+        // 셸이 두 모니터에 걸치거나 셸 창만 배율 인식이 다르면 패널이 놓일 모니터와 어긋나 쓰지 않는다(코덱스 검토 2026-12-04 · 12-05).
+        // 그 밖의 프로세스 · 조회 실패 · 조회 함수가 없는 Windows(8.1 이전)는 공용 경로의 값 그대로다.
         private static int MonitorDpi(Rectangle monitorBounds, int common)
         {
             try
@@ -619,7 +621,7 @@ namespace Modern.Lab.Hosting.Menus
                     return common;
                 }
 
-                return Math.Max(96, (int)dpiX);
+                return Math.Max(common, (int)dpiX);
             }
             catch (Exception failure) when (failure is DllNotFoundException || failure is EntryPointNotFoundException)
             {
