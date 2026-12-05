@@ -248,8 +248,7 @@ namespace Modern.Lab.Samples
 
         private int HeaderWidth()
         {
-            int[] columns = this.headerPanel.GetColumnWidths();
-            int side = columns.Length > 1 ? columns[1] : 0;
+            int side = (int)Math.Ceiling(this.headerPanel.ColumnStyles[1].Width);
             int text = Math.Max(this.lblLotId.MeasureTextWidth(), this.lblKind.MeasureTextWidth());
             return text + this.lblLotId.Margin.Horizontal + ScreenDpi.Scale(this, textSpare) + side;
         }

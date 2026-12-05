@@ -191,6 +191,7 @@ namespace Modern.Lab.WinForms.Controls.Display
         /// <paramref name="visibleRows"/> 줄까지의 줄 높이 합이다. 줄 수가 <paramref name="visibleRows"/> 를 넘으면 세로 스크롤바 폭을
         /// 더한다. 줄이 없거나 <paramref name="visibleRows"/> 가 0 이하면 <see cref="Size.Empty"/> 다. 재기만 하고 컨트롤 크기는
         /// 바꾸지 않는다 — 폼이 <see cref="SetEntries"/> 뒤에 읽어 창을 목록에 맞춘다(2026-12-04, 장비랏 Lot Id 팝업).
+        /// 픽셀은 레일이 실제로 배치되는 배율(WPF 가 이 레일에 쓰는 DPI)로 바꾼 값이다.
         /// </summary>
         public Size GetListSize(int visibleRows)
         {
@@ -215,18 +216,20 @@ namespace Modern.Lab.WinForms.Controls.Display
                 return Size.Empty;
             }
 
-            double scale = ScreenDpi.Of(this) / 96d;
+            double scale = System.Windows.Media.VisualTreeHelper.GetDpi(this.Wpf).DpiScaleY;
             Size size = this.ToPixels(this.Wpf.GetListSize(visibleRows, maxHeight / scale));
             return new Size(size.Width, Math.Min(size.Height, Math.Max(0, maxHeight)));
         }
 
-        // DIP 크기를 지금 배율의 픽셀로 올림한다 — 부동소수 오차로 정수에서 조금 넘친 값이 한 픽셀 더 올라가지 않게 한다.
+        // DIP 크기를 레일이 실제로 배치되는 배율(WPF 가 이 레일에 쓰는 DPI)의 픽셀로 올림한다 — 모니터마다 배율이 다른 앱에서는 그 값이
+        // ScreenDpi(프로세스 공통 값)와 달라, 공통 값으로 바꾸면 8줄 높이가 12줄만큼 커진다(2026-12-05, 코덱스 408e511 검토). 0.01 은
+        // 부동소수 오차로 정수에서 조금 넘친 값이 한 픽셀 더 올라가지 않게 뺀다.
         private Size ToPixels(System.Windows.Size size)
         {
-            double scale = ScreenDpi.Of(this) / 96d;
+            System.Windows.DpiScale dpi = System.Windows.Media.VisualTreeHelper.GetDpi(this.Wpf);
             return new Size(
-                    (int)Math.Ceiling((size.Width * scale) - 0.01d),
-                    (int)Math.Ceiling((size.Height * scale) - 0.01d));
+                    (int)Math.Ceiling((size.Width * dpi.DpiScaleX) - 0.01d),
+                    (int)Math.Ceiling((size.Height * dpi.DpiScaleY) - 0.01d));
         }
 
         /// <summary>줄 목록을 통째로 바꾼다. null 이면 비운다.</summary>

@@ -404,23 +404,43 @@ namespace Modern.Lab.WinForms.Controls.Display
         /// 글자가 다 보이는 데 필요한 폭 — 본문과 <see cref="TopLabel"/>·<see cref="BottomLabel"/> 중 가장 넓은 것. 재기만 하고 컨트롤 크기는 바꾸지 않는다
         /// (조회 띠가 오른쪽 정렬 라벨 앞에 체크박스를 글자 바로 왼쪽에 붙일 때 쓴다, 2026-11-02).
         /// <c>&amp;</c> 는 그릴 때처럼 글자 그대로 잰다 — 단축키 표시로 읽어 빼면 <c>&amp;</c> 가 든 글자를 실제보다 좁게 잰다(2026-12-04, 코덱스 5b5e1382 검토).
+        /// 글자 안의 줄바꿈은 그리는 대로 잰다. 기본 설정(GDI)은 줄바꿈이 든 글자도 한 줄로 그리므로 한 줄로 이어 잰다 — 여러 줄로 재면 가장 긴
+        /// 줄의 폭만 나와 그 폭에서 잘린다(2026-12-05, 코덱스 8f76f2cd 검토: 제목 "FIRST\r\nSECOND" 가 72 로 재어져 잘렸다 · 한 줄로는 114).
+        /// GDI+ 글자 모드나 장평에서는 줄바꿈이 줄을 나눠 그려지므로 가장 긴 줄의 폭이다 — 한 줄로 이어 재면 그리는 것보다 넓어져 조회 띠의
+        /// 라벨 옆이 빈다(2026-12-05, 코덱스 6bbf4df2 검토).
         /// 그릴 때와 같은 장평(<see cref="FontWidthRatio"/>, 0 이면 전역)을 곱한다 — 조회 띠가 라벨 칸을 이 폭에 맞출 때 장평을 키운 글자가 잘리지 않게(2026-11-17).
+        /// GDI+ 글자 모드(<see cref="ScaledTextRenderer.TextMode"/>)나 장평에서는 그릴 때와 같은 경로로 잰 폭이 더 넓으면 그 폭이다 — 이 폭으로 놓은
+        /// 라벨이 말줄임되지 않게(2026-12-05, 코덱스 408e511 검토: GDI+ 모드에서 326 으로 잰 글자가 338 로 그려져 잘렸다). 기본 설정의 값은 전과 같다.
+        /// 그 보정값은 이 라벨이 그려지는 면(핸들이 있으면 라벨의 것, 없으면 화면)에서 잰다 — 공용 측정 면의 배율이 화면과 다른 프로세스에서도
+        /// 그려지는 폭과 맞게. 기본 설정(GDI · 장평 없음)에서는 GDI 로 한 번만 잰다(2026-12-05, 코덱스 2d027866 검토).
+        /// 제목 막대(<see cref="TitleBar"/>, Kind=Title)가 켜져 있으면 막대와 간격의 폭을 더한다 — 그릴 때 글자가 그만큼 오른쪽에서 시작해,
+        /// 빼고 재면 잰 폭에서 글자가 잘린다(2026-12-05, 코덱스 d1b0d0a9 검토: 막대를 켠 제목 "Lot List" 가 63 으로 재어져 잘렸다).
+        /// 필수 별표(<see cref="Required"/>)의 자리는 들어 있지 않다 — 부르는 쪽이 여유를 둔다(<c>docs/OPEN.md</c>).
         /// </summary>
         public int MeasureTextWidth()
         {
             double widthRatio = Modern.Lab.Theming.ModernTheme.ResolveFontWidthRatio(this.fontWidthRatio);
 
-            return (int)Math.Ceiling(this.MeasureUnscaledTextWidth() * widthRatio);
+            // 제목 막대는 글자 왼쪽 자리를 차지한다 — 그릴 때(OnPaint)와 같은 조건 · 같은 폭이다.
+            int barWidth = this.titleBar && this.kind == LabelKind.Title ? titleBarWidth + titleBarGap : 0;
+
+            if (ScaledTextRenderer.PaintsWithGdi(widthRatio))
+            {
+                return barWidth + this.MeasureLinesWidth(null, widthRatio);
+            }
+
+            // GDI+ 로 그릴 때는 이 라벨이 그려지는 면에서 잰다 — 글꼴이 포인트 단위라 재는 면의 배율이 다르면 폭이 달라진다.
+            // 핸들을 재기 때문에 만들지는 않는다(없으면 화면의 것을 쓴다).
+            using (Graphics paintGraphics = this.IsHandleCreated ? this.CreateGraphics() : Graphics.FromHwnd(IntPtr.Zero))
+            {
+                return barWidth + this.MeasureLinesWidth(paintGraphics, widthRatio);
+            }
         }
 
-        private static int MeasureLineWidth(string text, Font font)
+        // 본문과 위·아래 작은 줄 중 가장 넓은 폭. paintGraphics 가 null 이면 GDI 로만 잰다(기본 설정).
+        private int MeasureLinesWidth(Graphics paintGraphics, double widthRatio)
         {
-            return TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPrefix).Width;
-        }
-
-        private int MeasureUnscaledTextWidth()
-        {
-            int width = MeasureLineWidth(this.Text ?? string.Empty, this.GetKindFont());
+            int width = MeasureLineWidth(paintGraphics, this.Text ?? string.Empty, this.GetKindFont(), widthRatio);
 
             if (this.topLabel.Length > 0 || this.bottomLabel.Length > 0)
             {
@@ -428,17 +448,38 @@ namespace Modern.Lab.WinForms.Controls.Display
                 {
                     if (this.topLabel.Length > 0)
                     {
-                        width = Math.Max(width, MeasureLineWidth(this.topLabel, smallFont));
+                        width = Math.Max(width, MeasureLineWidth(paintGraphics, this.topLabel, smallFont, widthRatio));
                     }
 
                     if (this.bottomLabel.Length > 0)
                     {
-                        width = Math.Max(width, MeasureLineWidth(this.bottomLabel, smallFont));
+                        width = Math.Max(width, MeasureLineWidth(paintGraphics, this.bottomLabel, smallFont, widthRatio));
                     }
                 }
             }
 
             return width;
+        }
+
+        // 한 줄의 폭 — GDI 로 잰 폭에 장평을 곱한 값이다. 기본 설정(GDI · 장평 없음, paintGraphics 가 null)에서는 그 값이 곧 그려지는 폭이라
+        // 한 번만 재고, GDI 는 줄바꿈이 든 글자도 한 줄로 그리므로 한 줄(SingleLine)로 잰다 — 줄바꿈이 없는 글자의 폭은 그 표시가 있든 없든 같다.
+        // GDI+ 모드나 장평에서는 줄바꿈이 줄을 나눠 그려지므로 여러 줄로 재고(가장 긴 줄의 폭), 글자가 그보다 넓게 그려질 수 있어 그릴 때와
+        // 같은 경로(ScaledTextRenderer)와 같은 면(paintGraphics)으로 잰 폭이 더 넓으면 그 폭이다.
+        private static int MeasureLineWidth(Graphics paintGraphics, string text, Font font, double widthRatio)
+        {
+            TextFormatFlags gdiFlags = paintGraphics == null
+                ? TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine
+                : TextFormatFlags.NoPrefix;
+            int gdiWidth = TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), gdiFlags).Width;
+            int scaledWidth = (int)Math.Ceiling(gdiWidth * widthRatio);
+
+            if (paintGraphics == null)
+            {
+                return scaledWidth;
+            }
+
+            int paintedWidth = ScaledTextRenderer.MeasureText(paintGraphics, text, font, Size.Empty, textFlags, widthRatio).Width;
+            return Math.Max(scaledWidth, paintedWidth);
         }
 
         public int MeasureTextHeight()
