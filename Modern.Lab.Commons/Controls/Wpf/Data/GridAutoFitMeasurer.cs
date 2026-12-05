@@ -230,7 +230,15 @@ namespace Modern.Lab.Controls.Wpf.Data
                     // SemiBold 강조 컬럼은 실제 굵기 기준으로 잰다 (Regular보다 약간 넓음).
                     Typeface cellTypeface = definition.TextSemiBold ? headerTypeface : bodyTypeface;
 
-                    foreach (string candidate in CollectLongestCellTexts(itemsSource, definition))
+                    List<string> candidates = CollectLongestCellTexts(itemsSource, definition);
+
+                    // 상태 칸의 알약 · 배지는 선언한 폭 기준 값까지 넓어진다 — 그 값도 후보로 잰다(2026-12-05).
+                    if (definition.Kind == GridColumnKind.Tone)
+                    {
+                        candidates.AddRange(GridColumnFactory.BadgeWidthValues(definition));
+                    }
+
+                    foreach (string candidate in candidates)
                     {
                         double cellWidth = (MeasureText(candidate, cellTypeface, bodyFontSize, pixelsPerDip) * widthRatio)
                             + autoFitCellPadding + reserve;

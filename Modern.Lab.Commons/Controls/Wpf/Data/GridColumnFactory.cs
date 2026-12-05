@@ -630,16 +630,22 @@ namespace Modern.Lab.Controls.Wpf.Data
         // 행마다 배지가 들쭉날쭉하면 표가 산만해지므로, 텍스트 폭과 알약의
         // 좌우 패딩을 한 번 계산해 각 셀 Border.MinWidth에 공통 적용한다.
         // 배지 폭 기준으로 선언된 값 목록 — 세미콜론/쉼표로 나누고 빈 칸은 버린다.
-        private static List<string> BadgeWidthValues(ModernDataGridColumn definition)
+        internal static List<string> BadgeWidthValues(ModernDataGridColumn definition)
+        {
+            return SplitWidthValues(definition == null ? null : definition.BadgeWidthValues);
+        }
+
+        // 폭 기준 값 글자를 나눈다 — 상태 칸의 그림(GridToneElement)도 같은 규칙으로 읽는다.
+        internal static List<string> SplitWidthValues(string declared)
         {
             List<string> values = new List<string>();
 
-            if (definition == null || string.IsNullOrEmpty(definition.BadgeWidthValues))
+            if (string.IsNullOrEmpty(declared))
             {
                 return values;
             }
 
-            foreach (string piece in definition.BadgeWidthValues.Split(new char[] { ';', ',' }))
+            foreach (string piece in declared.Split(new char[] { ';', ',' }))
             {
                 string text = piece.Trim();
 
@@ -1387,6 +1393,12 @@ namespace Modern.Lab.Controls.Wpf.Data
                 Binding tagBinding = new Binding(definition.ToneTagMember);
                 tagBinding.Mode = BindingMode.OneWay;
                 tone.SetBinding(GridToneElement.TagTextProperty, tagBinding);
+            }
+
+            // 폭 기준 값이 선언돼 있으면 알약 · 배지를 그 가운데 가장 넓은 글자 폭까지 넓힌다(배지 칸의 폭 통일과 같은 선언이다).
+            if (!string.IsNullOrEmpty(definition.BadgeWidthValues))
+            {
+                tone.SetValue(GridToneElement.WidthValuesProperty, definition.BadgeWidthValues);
             }
 
             tone.SetValue(FrameworkElement.HorizontalAlignmentProperty, ToHorizontalAlignment(definition.TextAlignment));

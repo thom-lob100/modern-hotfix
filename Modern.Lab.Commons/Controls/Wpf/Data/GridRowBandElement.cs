@@ -12,7 +12,8 @@ namespace Modern.Lab.Controls.Wpf.Data
     /// <summary>
     /// 묶음 띠 그림(2026-12-02 처음 · 2026-12-03 표시 전용으로 다시) — 띠를 켠 그리드의 행 템플릿에서 칸 위에 서는 칸 하나다.
     /// 이 줄 위에 설 띠(바깥 단계부터)를 그린다. 가로 스크롤에도 제자리에 있고(행 템플릿의 세로 전용 스크롤), 폭은 그리드에 보이는
-    /// 폭이라 오른쪽 내용은 보이는 끝에 붙는다. 띠 위의 마우스 누름은 여기서 끝난다 — 줄 선택 · 줄 더블클릭이 되지 않는다.
+    /// 폭이라 오른쪽 내용은 보이는 끝에 붙는다. 띠 위의 마우스 누름은 여기서 끝난다 — 줄의 셀 이동 · 우클릭 · 더블클릭이 되지 않는다.
+    /// 왼쪽 버튼으로 한 번 누르면 띠가 선 줄(묶음의 첫 줄)을 고른다(2026-12-05).
     /// 색 · 글꼴 · 높이는 테마 토큰을 동적으로 참조한다 — 테마를 바꾸면 그대로 따른다.
     /// </summary>
     internal sealed class GridRowBandElement : StackPanel
@@ -83,12 +84,28 @@ namespace Modern.Lab.Controls.Wpf.Data
             this.Width = width;
         }
 
-        // 띠 위의 누름(왼쪽 · 오른쪽 · 두 번)은 띠가 받는다 — 아래 줄의 선택과 셀 이동으로 가지 않는다.
+        // 띠 위의 누름(왼쪽 · 오른쪽 · 두 번)은 띠가 받는다 — 아래 줄의 셀 이동 · 우클릭 · 더블클릭으로 가지 않는다. 왼쪽 버튼의 첫 누름은
+        // 띠가 선 줄을 고른다(2026-12-05) — 두 번째 누름(더블클릭)과 다른 버튼은 아무것도 하지 않는다.
         private void OnBandMouseDown(object sender, MouseButtonEventArgs e)
         {
-            if (this.Children.Count > 0)
+            if (this.Children.Count == 0)
             {
-                e.Handled = true;
+                return;
+            }
+
+            e.Handled = true;
+
+            if (e.ChangedButton != MouseButton.Left || e.ClickCount != 1)
+            {
+                return;
+            }
+
+            ModernDataGridControl owner = FindAncestor<ModernDataGridControl>(this);
+            DataGridRow row = FindAncestor<DataGridRow>(this);
+
+            if (owner != null && row != null)
+            {
+                owner.SelectRowFromBand(row);
             }
         }
 

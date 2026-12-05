@@ -1307,7 +1307,8 @@ namespace Modern.Lab.WinForms.Controls.Data
         /// <summary>
         /// 묶음 띠의 칸(2026-12-02 처음 · 2026-12-03 표시 전용으로 다시) — 쉼표로 나눠 바깥 묶음부터 적는다(예: <c>"LOT_ID"</c>). 보이는 순서에서
         /// 그 값이 바뀌는 줄 위에 그 묶음의 띠(<see cref="RowBands"/>)가 선다. 비우면 띠가 없다. 띠는 표시 전용이라 선택 · 복사 · 엑셀 · 칸 필터 ·
-        /// 찾기 · 행 수는 받은 줄 그대로이고, 띠를 눌러도 줄 클릭이 되지 않는다. 셀 병합(<see cref="MergeKeyMember"/>)과 함께 써도 된다.
+        /// 찾기 · 행 수는 받은 줄 그대로다. 띠를 왼쪽 버튼으로 한 번 누르면 띠가 선 줄(묶음의 첫 줄)이 선택되고(2026-12-05), 우클릭 · 더블클릭은
+        /// 줄 처리가 되지 않는다. 셀 병합(<see cref="MergeKeyMember"/>)과 함께 써도 된다.
         /// </summary>
         [Category("Modern")]
         [Description("Columns that group rows under a full-width band (comma-separated, outer group first) — empty means no bands")]

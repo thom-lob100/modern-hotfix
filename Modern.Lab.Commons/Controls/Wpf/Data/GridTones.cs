@@ -29,5 +29,11 @@ namespace Modern.Lab.Controls.Wpf.Data
 
         /// <summary>분류 배지(예: 회차) — 모서리만 둥근 회색 배지.</summary>
         public const string Tag = "tag";
+
+        /// <summary>분류 배지의 둘째 색(2026-12-05) — 모양은 <see cref="Tag"/> 와 같고 바탕 · 글자색만 다르다(옅은 보라).</summary>
+        public const string Tag2 = "tag2";
+
+        /// <summary>분류 배지의 셋째 색(2026-12-05) — 모양은 <see cref="Tag"/> 와 같고 바탕 · 글자색만 다르다(옅은 청록).</summary>
+        public const string Tag3 = "tag3";
     }
 }

@@ -135,6 +135,10 @@
     <SolidColorBrush x:Key="Brush.Tone.NoneText" Color="#FFE2E6F5" />
     <SolidColorBrush x:Key="Brush.Tone.TagBackground" Color="#FF45475A" />
     <SolidColorBrush x:Key="Brush.Tone.TagText" Color="#FFE2E6F5" />
+    <SolidColorBrush x:Key="Brush.Tone.Tag2Background" Color="#FF5B5484" />
+    <SolidColorBrush x:Key="Brush.Tone.Tag2Text" Color="#FFEDE6FF" />
+    <SolidColorBrush x:Key="Brush.Tone.Tag3Background" Color="#FF386A62" />
+    <SolidColorBrush x:Key="Brush.Tone.Tag3Text" Color="#FFD8F3EB" />
     <SolidColorBrush x:Key="Brush.Tone.ChipBackground" Color="#FF45475A" />
     <SolidColorBrush x:Key="Brush.Tone.ChipText" Color="#FFE2E6F5" />
     <SolidColorBrush x:Key="Brush.Tone.AddedBackground" Color="#FF3F3A2A" />

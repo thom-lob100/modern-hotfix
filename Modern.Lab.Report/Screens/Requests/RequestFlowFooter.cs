@@ -26,9 +26,8 @@ namespace Modern.Lab.Report
         private const int LegendHeight = 36;
         private const int LegendPadX = 16;
         private const int LegendGap = 18;
-        private const int PillTop = 78;
-        private const int PillHeight = 20;
-        private const int PillPadX = 10;
+        private const int PillHeight = 21;
+        private const int PillPadX = 9;
         private const int LegendBaseline = 93;
         private const int SwatchTop = 82;
         private const int SwatchWidth = 14;
@@ -251,8 +250,8 @@ namespace Modern.Lab.Report
         private float DrawSample(Graphics graphics, string sample, string tone, string meaning, float left, int baseline)
         {
             float x = RequestFlowPaint.Pill(
-                    graphics, sample, "Brush.Tone." + tone + "Background", "Brush.Tone." + tone + "Text",
-                    left, this.Px(PillTop), this.Px(PillHeight), this.Px(PillPadX), baseline);
+                    graphics, sample, "Brush.Tone." + tone + "Background", "Brush.Tone." + tone + "Text", "Brush.Tone.Square" + tone,
+                    left, this.Px(PillHeight), this.Px(PillPadX), baseline);
             return RequestFlowPaint.Left(graphics, meaning, RequestFlowPaint.Text125, RequestFlowPaint.Token("Brush.Trail.LegendText"), x, baseline);
         }
 

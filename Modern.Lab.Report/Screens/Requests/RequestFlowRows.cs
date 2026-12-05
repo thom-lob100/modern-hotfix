@@ -24,6 +24,10 @@ namespace Modern.Lab.Report
         internal const string WaferColumn = "FLOW_WAFER";
         internal const string WaferToneColumn = "FLOW_WAFER_TONE";
         internal const string AddedText = "Added";
+        internal const string RoundWidthValues = "PR;RE1;RE2";
+        internal const string StepWidthValues = "✕ 00-00 00:00";
+        internal const string SecondRound = "RE1";
+        internal const string ThirdRound = "RE2";
         internal const double SerialWidth = 104d;
         internal const double RoundWidth = 58d;
         internal const double SubWidth = 58d;
@@ -74,7 +78,9 @@ namespace Modern.Lab.Report
             serial.FilterMember = entity.ReqSerialNo.Name;
             serial.AllowFilter = true;
             columns.Add(serial);
-            columns.Add(Tone(entity.RemakeType.Name, "Round", RoundWidth, RoundToneColumn));
+            ModernDataGridColumn round = Tone(entity.RemakeType.Name, "Round", RoundWidth, RoundToneColumn);
+            round.BadgeWidthValues = RoundWidthValues;
+            columns.Add(round);
             columns.Add(Tone(entity.ReqSubSerialNo.Name, "Sub No", SubWidth, string.Empty));
             columns.Add(Tone(WaferColumn, "Wafer Id", WaferWidth, WaferToneColumn));
             columns.Add(Tone(entity.SampleNm.Name, "Sample", SampleWidth, string.Empty));
@@ -83,10 +89,28 @@ namespace Modern.Lab.Report
             {
                 ModernDataGridColumn step = Tone(StepColumns[index], StepCaptions[index], StepWidth, StepColumns[index] + ToneSuffix);
                 step.LeftLine = true;
+                step.BadgeWidthValues = StepWidthValues;
                 columns.Add(step);
             }
 
             return columns.ToArray();
+        }
+
+        internal static string RoundTone(string round)
+        {
+            string value = (round ?? string.Empty).Trim();
+
+            if (string.Equals(value, SecondRound, StringComparison.OrdinalIgnoreCase))
+            {
+                return GridTones.Tag2;
+            }
+
+            if (string.Equals(value, ThirdRound, StringComparison.OrdinalIgnoreCase))
+            {
+                return GridTones.Tag3;
+            }
+
+            return GridTones.Tag;
         }
 
         private static ModernDataGridColumn Tone(string name, string caption, double width, string toneMember)
@@ -150,7 +174,7 @@ namespace Modern.Lab.Report
                         }
 
                         string wafer = entity.WfId.Text(source);
-                        added[RoundToneColumn] = GridTones.Tag;
+                        added[RoundToneColumn] = RoundTone(entity.RemakeType.Text(source));
                         added[WaferColumn] = wafer.Length > 0 ? wafer : SkippedMark;
                         added[WaferToneColumn] = wafer.Length > 0 ? string.Empty : GridTones.Skip;
 
@@ -239,9 +263,7 @@ namespace Modern.Lab.Report
             {
                 RequestFlow flow = lot.Requests[index];
                 bool added = whole.IsAdded(flow);
-                band.Tag(
-                        added ? flow.SerialNo + " " + AddedText : flow.SerialNo,
-                        flow.Scrapped ? SemanticKind.Success : added ? SemanticKind.Warning : SemanticKind.Neutral);
+                band.Tag(flow.SerialNo, flow.Scrapped ? SemanticKind.Success : added ? SemanticKind.Warning : SemanticKind.Neutral);
             }
 
             if (lot.Requests.Count > BandSerialLimit)
@@ -264,9 +286,10 @@ namespace Modern.Lab.Report
                 }
             }
 
-            band.Strong(Number(lot.Requests.Count)).Text(lot.Requests.Count == 1 ? " request · " : " requests · ");
-            band.Strong(Number(lamellas)).Text(lamellas == 1 ? " lamella" : " lamellas");
             FailCount[] fails = FailsOf(rows);
+            band.Strong(Number(lot.Requests.Count)).Text(lot.Requests.Count == 1 ? " request · " : " requests · ");
+            band.Strong(Number(fails[0].Total)).Text(fails[0].Total == 1 ? " chip · " : " chips · ");
+            band.Strong(Number(lamellas)).Text(lamellas == 1 ? " lamella" : " lamellas");
             string[] names = { " chip fail", " lamella fail", " analysis fail" };
 
             for (int index = 0; index < fails.Length; index++)
@@ -959,12 +982,16 @@ namespace Modern.Lab.Report
 
         internal sealed class FailCount
         {
+            internal int Total { get; private set; }
+
             internal int Decided { get; private set; }
 
             internal int Failed { get; private set; }
 
             internal void Add(DataRow row, Field judge)
             {
+                this.Total++;
+
                 if (judge.Text(row).Length == 0)
                 {
                     return;
@@ -982,6 +1009,8 @@ namespace Modern.Lab.Report
             {
                 bool decided = false;
                 bool failed = false;
+
+                this.Total++;
 
                 foreach (DataRow row in rows)
                 {

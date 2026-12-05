@@ -211,7 +211,8 @@ namespace Modern.Lab.Controls.Wpf.Data
         /// <summary>
         /// 묶음 띠의 칸(2026-12-02 처음 · 2026-12-03 표시 전용으로 다시) — 쉼표로 나눠 바깥 묶음부터 적는다(예: <c>"LOT_ID"</c>). 보이는 순서에서
         /// 이 칸의 값(바깥 칸부터 그 단계까지)이 바뀌는 줄 위에 그 묶음의 띠(<see cref="RowBands"/>)가 선다. 비우면 띠가 없고 행 템플릿도 기본
-        /// 그대로다. 띠는 표시 전용이고 <c>DataRowView</c> 줄에만 선다. 셀 병합(<see cref="MergeKeyMemberPath"/>)과 함께 써도 병합 칸 · 묶음 강조 ·
+        /// 그대로다. 띠는 표시 전용이고 <c>DataRowView</c> 줄에만 선다 — 왼쪽 버튼으로 한 번 누르면 띠가 선 줄(묶음의 첫 줄)이 선택되고
+        /// (2026-12-05), 우클릭 · 더블클릭은 줄 처리가 되지 않는다. 셀 병합(<see cref="MergeKeyMemberPath"/>)과 함께 써도 병합 칸 · 묶음 강조 ·
         /// 키 경계 선은 띠 높이를 더한 자리에 선다.
         /// </summary>
         public static readonly DependencyProperty RowBandMembersProperty =
@@ -1826,6 +1827,49 @@ namespace Modern.Lab.Controls.Wpf.Data
         internal DataGridColumn FirstDisplayedColumn()
         {
             return this.FirstMarkerColumn();
+        }
+
+        // 띠를 왼쪽 버튼으로 눌렀다(2026-12-05) — 띠가 선 줄을 고르고, 그 줄의 첫 표시 칸으로 현재 칸과 키보드 포커스를 옮긴다(이어서
+        // 방향키가 그 줄에서 움직인다 — 찾기 창 · 필터에 포커스가 남지 않는다). 열려 있는 편집(콤보 입력 · 행 편집)은 먼저 확정하고,
+        // 확정되지 않으면(검증 실패) 선택도 포커스도 옮기지 않는다 — 고른 줄과 편집 중인 줄이 어긋나지 않는다.
+        internal void SelectRowFromBand(DataGridRow row)
+        {
+            if (row == null || row.Item == null)
+            {
+                return;
+            }
+
+            GridComboInput.CommitPending(this.InnerDataGrid);
+
+            if (!this.InnerDataGrid.CommitEdit(DataGridEditingUnit.Row, true))
+            {
+                return;
+            }
+
+            object item = row.Item;
+
+            if (!object.ReferenceEquals(this.InnerDataGrid.SelectedItem, item))
+            {
+                this.InnerDataGrid.SelectedItem = item;
+            }
+
+            DataGridColumn column = this.FirstMarkerColumn();
+
+            if (column == null)
+            {
+                this.InnerDataGrid.Focus();
+                return;
+            }
+
+            this.InnerDataGrid.CurrentCell = new DataGridCellInfo(item, column);
+
+            FrameworkElement content = column.GetCellContent(item);
+            DataGridCell cell = content == null ? null : content.Parent as DataGridCell;
+
+            if (cell == null || !cell.Focus())
+            {
+                this.InnerDataGrid.Focus();
+            }
         }
 
         /// <summary>행·열 크기에 영향을 주지 않는 모서리 표식. 빈 값·예외는 표시하지 않는다.</summary>

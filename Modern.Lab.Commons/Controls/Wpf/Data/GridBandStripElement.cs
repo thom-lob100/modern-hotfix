@@ -41,7 +41,17 @@ namespace Modern.Lab.Controls.Wpf.Data
         private const string TextSize = "Font.Size.List";
         private const string ChipSize = "Font.Size.ListTag";
 
+        // 숫자 폭 — 글꼴 · 크기 · 굵기 · 배율이 같으면 같다. 띠마다 · 칩마다 다시 재지 않게 한 번 잰 값을 함께 쓴다(0~9 의 폭과 그 최댓값).
+        private static readonly Dictionary<string, double[]> DigitWidths = new Dictionary<string, double[]>(StringComparer.Ordinal);
+
+        // 숫자 폭 사전의 자물쇠 — 화면마다 UI 스레드가 다를 수 있어(창마다 제 스레드) 읽기 · 쓰기를 잠근다. 재는 일은 잠그지 않는다.
+        private static readonly object DigitGate = new object();
+
         private readonly GridRowBand band;
+
+        // 이 띠의 칩 폭 — 글자마다 한 번 세어 자리 잡기와 그리기에 함께 쓴다. 숫자 폭의 열쇠가 바뀌면(글꼴 · 배율) 비운다.
+        private readonly Dictionary<string, double> chipWidths = new Dictionary<string, double>(StringComparer.Ordinal);
+        private string chipWidthKey = string.Empty;
 
         internal GridBandStripElement(GridRowBand band, double height)
         {
@@ -429,9 +439,84 @@ namespace Modern.Lab.Controls.Wpf.Data
             }
         }
 
+        // 칩의 폭 — 숫자는 모두 가장 넓은 숫자의 폭으로 센다(2026-12-05). 숫자마다 폭이 다른 글꼴이라 자릿수가 같은 번호 칩도 폭이
+        // 들쭉날쭉했다. 글자는 그 폭의 가운데에 놓는다.
         private double ChipWidth(string text)
         {
-            return Math.Ceiling(GridInk.Text(this, text, ChipSize, GridInk.Strong, null).WidthIncludingTrailingWhitespace + (2d * ChipPaddingX));
+            string value = text ?? string.Empty;
+            string key;
+            double[] digits = this.Digits(out key);
+
+            if (!string.Equals(key, this.chipWidthKey, StringComparison.Ordinal))
+            {
+                this.chipWidths.Clear();
+                this.chipWidthKey = key;
+            }
+
+            double width;
+
+            if (!this.chipWidths.TryGetValue(value, out width))
+            {
+                width = Math.Ceiling(this.ChipTextWidth(value, digits) + (2d * ChipPaddingX));
+                this.chipWidths[value] = width;
+            }
+
+            return width;
+        }
+
+        private double ChipTextWidth(string value, double[] digits)
+        {
+            double width = GridInk.Text(this, value, ChipSize, GridInk.Strong, null).WidthIncludingTrailingWhitespace;
+            int count = 0;
+            double own = 0d;
+
+            foreach (char letter in value)
+            {
+                if (letter >= '0' && letter <= '9')
+                {
+                    count++;
+                    own += digits[letter - '0'];
+                }
+            }
+
+            return count == 0 ? width : width - own + (count * digits[10]);
+        }
+
+        // 0~9 의 폭과 그 최댓값(열한 번째) — 글꼴 · 크기 · 굵기 · 배율 · 화면 언어(글자를 잴 때 쓰는 문화권)로 만든 열쇠마다 한 번만 잰다.
+        private double[] Digits(out string key)
+        {
+            object weight = this.TryFindResource(GridInk.Strong);
+            key = System.Windows.Documents.TextElement.GetFontFamily(this).Source
+                    + "|" + GridInk.Size(this, ChipSize).ToString("R", CultureInfo.InvariantCulture)
+                    + "|" + (weight == null ? string.Empty : weight.ToString())
+                    + "|" + VisualTreeHelper.GetDpi(this).PixelsPerDip.ToString("R", CultureInfo.InvariantCulture)
+                    + "|" + TextOptions.GetTextFormattingMode(this)
+                    + "|" + CultureInfo.CurrentUICulture.Name;
+            double[] widths;
+
+            lock (DigitGate)
+            {
+                if (DigitWidths.TryGetValue(key, out widths))
+                {
+                    return widths;
+                }
+            }
+
+            widths = new double[11];
+
+            for (int digit = 0; digit <= 9; digit++)
+            {
+                widths[digit] = GridInk.Text(
+                        this, digit.ToString(CultureInfo.InvariantCulture), ChipSize, GridInk.Strong, null).WidthIncludingTrailingWhitespace;
+                widths[10] = Math.Max(widths[10], widths[digit]);
+            }
+
+            lock (DigitGate)
+            {
+                DigitWidths[key] = widths;
+            }
+
+            return widths;
         }
 
         private static double MarksWidth(int count)
@@ -474,8 +559,11 @@ namespace Modern.Lab.Controls.Wpf.Data
             double top = Math.Floor((area - boxHeight) / 2d);
             double width = this.ChipWidth(part.Text);
 
+            double inner = width - (2d * ChipPaddingX);
+            double textLeft = left + ChipPaddingX + Math.Floor(Math.Max(0d, inner - text.WidthIncludingTrailingWhitespace) / 2d);
+
             drawingContext.DrawRoundedRectangle(GridInk.Brush(this, background), null, new Rect(left, top, width, boxHeight), ChipRadius, ChipRadius);
-            GridInk.Draw(drawingContext, text, left + ChipPaddingX, top + ChipPaddingY + GridInk.Ascent(this, ChipSize));
+            GridInk.Draw(drawingContext, text, textLeft, top + ChipPaddingY + GridInk.Ascent(this, ChipSize));
             return width;
         }
 
