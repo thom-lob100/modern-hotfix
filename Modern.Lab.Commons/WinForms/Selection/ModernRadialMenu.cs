@@ -321,6 +321,33 @@ namespace Modern.Lab.WinForms.Controls.Selection
             get { return this.Wpf != null ? this.Wpf.SelectedItem : null; }
         }
 
+        /// <summary>
+        /// WPF 가 이 메뉴를 실제로 그리는 배율(1 = 96 DPI). 핸들이 생겨 WPF 가 창에 붙은 뒤에 읽고, 아직 붙지 않았으면 0 이다.
+        /// 모니터별 배율 인식 앱에서 WPF 가 모니터의 배율을 따르는지 시스템 배율을 따르는지는 호스트 설정에 달려 있어, 메뉴 크기를 화면 픽셀로
+        /// 잡는 쪽이 이 값으로 확인한다(코덱스 검토 2026-12-05).
+        /// </summary>
+        [Browsable(false)]
+        public double DeviceScale
+        {
+            get
+            {
+                if (this.Wpf == null)
+                {
+                    return 0d;
+                }
+
+                System.Windows.PresentationSource source = System.Windows.PresentationSource.FromVisual(this.Wpf);
+
+                if (source == null || source.CompositionTarget == null)
+                {
+                    return 0d;
+                }
+
+                double scale = source.CompositionTarget.TransformToDevice.M11;
+                return scale > 0d ? scale : 0d;
+            }
+        }
+
         /// <summary>검색 칸에 키보드 포커스를 준다 — 창을 띄운 뒤 부른다.</summary>
         public void FocusSearch()
         {
