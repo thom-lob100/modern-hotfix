@@ -17,6 +17,8 @@ namespace Modern.Lab.Controls.Wpf.Data
     /// 값 앞의 표시(● · ○ · ✓ · ✕)는 모두 같은 폭의 자리에 놓는다(2026-12-05) — 진행 · 대기(● · ○)는 글자가 아니라 같은 크기의 원으로
     /// 그리고(두 글자가 서로 다른 글꼴에서 와 크기가 달랐다) 끝남 · 실패(✓ · ✕)는 제 글자 그대로 그 자리의 가운데에 놓는다. 뒤 글자의
     /// 자리가 줄마다 같다. 값의 글자(복사 · 찾기)는 그대로다.
+    /// 뒤 표시에 상태 이름(<see cref="TagTone"/>)을 주면 옅은 노란 작은 표시 대신 그 상태색의 둥근 칩으로 그린다(2026-12-06) — 실패 수처럼
+    /// 값 옆에 색으로 읽혀야 하는 표시다. 칩의 ✕ 는 선으로 그려 숫자 높이의 가운데에 놓고, 숫자 한두 자리는 같은 폭의 칩이 된다.
     /// </summary>
     internal sealed class GridToneElement : FrameworkElement
     {
@@ -34,6 +36,15 @@ namespace Modern.Lab.Controls.Wpf.Data
         private const double MiniGap = 5d;
         private const double MiniPaddingX = 5d;
         private const double MiniRadius = 3d;
+
+        // 상태색 뒤 표시(칩, 2026-12-06) — 값과 6 띄우고, 좌우 여백 8, 양 끝이 반원이다. 높이는 분류 배지와 같다(글자 줄 위아래로 1).
+        // 글자가 ✕ 와 빈칸으로 시작하면 ✕ 를 숫자 높이보다 위아래로 1씩 작은 선 두 개로 그리고 뒤 글자와 5 띄운다. 뒤 글자가 숫자
+        // 한두 자리면 가장 넓은 두 자리 숫자의 폭까지 칩을 넓혀 칩 폭이 같고, 표시와 숫자는 그 안의 가운데에 놓는다. 세 자리부터는 제 폭이다.
+        private const double ChipGap = 6d;
+        private const double ChipPaddingX = 8d;
+        private const double ChipMarkGap = 5d;
+        private const double ChipMarkInset = 1d;
+        private const int ChipDigits = 2;
 
         // 받은 폭을 정수로 내릴 때의 여유 — 부동소수 오차로 정수 폭이 한 픽셀 내려가지 않게 한다.
         private const double WidthSlack = 0.01d;
@@ -53,6 +64,7 @@ namespace Modern.Lab.Controls.Wpf.Data
         private const string PillSize = "Font.Size.ListPill";
         private const string TagSize = "Font.Size.ListTag";
         private const string MiniSize = "Font.Size.ListMini";
+        private const string ChipSize = TagSize;
 
         /// <summary>그릴 글자.</summary>
         public static readonly DependencyProperty TextProperty =
@@ -74,6 +86,17 @@ namespace Modern.Lab.Controls.Wpf.Data
         public static readonly DependencyProperty TagTextProperty =
             DependencyProperty.Register(
                 "TagText",
+                typeof(string),
+                typeof(GridToneElement),
+                new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
+
+        /// <summary>
+        /// 글자 뒤 표시의 상태 이름(<see cref="GridTones"/>, 칸 정의의 <c>ToneTagTone</c>) — 비면 옅은 노란 작은 표시이고, 주면 그 상태색의
+        /// 둥근 칩이다(모르는 이름은 회색 칩).
+        /// </summary>
+        public static readonly DependencyProperty TagToneProperty =
+            DependencyProperty.Register(
+                "TagTone",
                 typeof(string),
                 typeof(GridToneElement),
                 new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsMeasure | FrameworkPropertyMetadataOptions.AffectsRender));
@@ -126,10 +149,22 @@ namespace Modern.Lab.Controls.Wpf.Data
             set { this.SetValue(TagTextProperty, value); }
         }
 
+        public string TagTone
+        {
+            get { return (string)this.GetValue(TagToneProperty); }
+            set { this.SetValue(TagToneProperty, value); }
+        }
+
         public string WidthValues
         {
             get { return (string)this.GetValue(WidthValuesProperty); }
             set { this.SetValue(WidthValuesProperty, value); }
+        }
+
+        // 뒤 표시를 상태색 칩으로 그리는가 — 표시 글자와 상태 이름이 모두 있을 때다.
+        private bool HasChip
+        {
+            get { return !string.IsNullOrEmpty(this.TagText) && !string.IsNullOrEmpty(this.TagTone); }
         }
 
         private static void OnWidthValuesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -197,7 +232,13 @@ namespace Modern.Lab.Controls.Wpf.Data
                 width = Math.Ceiling(width);
             }
 
-            if (!string.IsNullOrEmpty(this.TagText))
+            if (this.HasChip)
+            {
+                // 상태색 칩 — 그릴 때와 같은 폭(올림한 값)을 값 뒤에 더한다.
+                width += (value.Length > 0 ? ChipGap : 0d) + this.ChipWidth(this.TagText);
+                height = Math.Max(height, GridInk.Line(this, ChipSize) + (2d * TagPaddingY));
+            }
+            else if (!string.IsNullOrEmpty(this.TagText))
             {
                 // 그릴 때와 같은 셈이다 — 값의 폭과 뒤 표시의 폭을 따로 올림해 더한다. 합친 뒤 한 번만 올림하면 그릴 때 표시 자리를 먼저 잡고
                 // 값에 남는 폭이 값 글자보다 소수점만큼 모자라, 제 폭을 다 받고도 값이 줄임표로 줄었다(2026-12-04 — 추가 의뢰 줄의 의뢰번호).
@@ -240,16 +281,21 @@ namespace Modern.Lab.Controls.Wpf.Data
             double baseline = GridInk.CenteredBaseline(this, PlainSize, height);
 
             // 뒤 표시가 있으면 그 자리를 먼저 잡는다 — 값이 길거나 칸이 좁아도 표시가 칸 밖으로 밀리지 않고, 값의 글자가 남은 폭에서 줄어든다.
-            FormattedText mini = string.IsNullOrEmpty(this.TagText)
+            // 뒤 표시는 옅은 노란 작은 표시이거나 상태색 칩이다 — 둘 다 같은 자리 셈(값과의 간격 + 제 폭)을 쓴다.
+            bool chip = this.HasChip;
+            FormattedText mini = chip || string.IsNullOrEmpty(this.TagText)
                     ? null
                     : GridInk.Text(this, this.TagText, MiniSize, GridInk.Strong, GridInk.Brush(this, "Brush.Tone.AddedText"));
             double miniWidth = mini == null ? 0d : Math.Ceiling(mini.WidthIncludingTrailingWhitespace + (2d * MiniPaddingX));
+            bool tagged = chip || mini != null;
+            double tagGap = chip ? ChipGap : MiniGap;
+            double tagWidth = chip ? this.ChipWidth(this.TagText) : miniWidth;
 
             // 뒤 표시와 함께 그릴 때는 받은 폭을 정수로 내려 셈한다 — 값(알약 · 배지 포함)의 폭은 올림해 그리므로, 배율이 100%가 아니어서
             // 받은 폭에 소수가 있으면 올림한 값이 남은 폭을 넘어 표시의 오른쪽 끝이 잘렸다(2026-12-04, 코덱스 7e45b3da 검토).
-            double room = mini == null || value.Length == 0
+            double room = !tagged || value.Length == 0
                     ? this.RenderSize.Width
-                    : Math.Floor(this.RenderSize.Width + WidthSlack) - (MiniGap + miniWidth);
+                    : Math.Floor(this.RenderSize.Width + WidthSlack) - (tagGap + tagWidth);
             bool valueFits = room > 0d;
 
             // 알약 · 배지는 좌우 여백과 줄임표 하나(값이 그보다 짧으면 값 전체)가 들어갈 자리가 있어야 그린다 — 뒤 표시가 있는데 그 자리가
@@ -266,7 +312,7 @@ namespace Modern.Lab.Controls.Wpf.Data
                     : null;
             double valueWidth = text == null ? 0d : text.WidthIncludingTrailingWhitespace;
 
-            if (text != null && mini != null && boxed)
+            if (text != null && tagged && boxed)
             {
                 valueFits = this.Holds(room - (2d * paddingX), valueWidth, shape);
             }
@@ -275,11 +321,11 @@ namespace Modern.Lab.Controls.Wpf.Data
             // 상자 뒤에 선다), 뒤 표시가 없으면 왼쪽 여백만 뺀 폭이다: 오른쪽 여백은 칠하지 않는 빈 자리라 칸이 좁으면 그 자리부터 글자에
             // 내준다(양쪽을 다 빼면 들어갈 수 있는 값도 빈칸이 됐다). 그 폭이 없으면 값을 그리지 않는다 — 줄일 폭이 0 이면 글자가 줄지 않고
             // 그대로 그려진다.
-            double plainInner = Math.Max(0d, room - (mini == null ? paddingX : 2d * paddingX));
+            double plainInner = Math.Max(0d, room - (tagged ? 2d * paddingX : paddingX));
 
             // 그 폭에 값 전체도 줄임표 하나도 들어가지 않으면 그리지 않는다 — 폭이 조금 남았다고 그리면 잘린 점 하나만 보였다. 뒤 표시가
             // 있는 칸은 위에서 같은 폭(상자의 양쪽 여백을 뺀 폭)으로 이미 가렸다.
-            if (valueFits && text != null && mini == null && boxed && !painted)
+            if (valueFits && text != null && !tagged && boxed && !painted)
             {
                 valueFits = this.Holds(plainInner, valueWidth, shape);
             }
@@ -343,6 +389,146 @@ namespace Modern.Lab.Controls.Wpf.Data
                         new Rect(left, miniTop, miniWidth, GridInk.Line(this, MiniSize)), MiniRadius, MiniRadius);
                 GridInk.Draw(drawingContext, mini, left + MiniPaddingX, baseline);
             }
+            else if (chip)
+            {
+                this.DrawChip(drawingContext, right > 0d ? right + ChipGap : 0d, tagWidth, baseline);
+            }
+        }
+
+        // 상태색 칩 — 글자의 기준선은 값의 글자와 같은 줄이고, 상자는 숫자가 차지하는 자리(기준선 위 숫자 높이)의 위아래에 같은 여백을 둔다
+        // (알약과 같은 규칙). ✕ 는 글자가 아니라 선 두 개로, 숫자 높이의 정확한 가운데에 그린다 — 글꼴의 ✕ 글자는 다른 글꼴에서 와
+        // 높이와 굵기가 숫자와 맞지 않는다. 표시와 숫자는 칩 안의 가운데(정수 픽셀)에 놓는다.
+        private void DrawChip(DrawingContext drawingContext, double left, double width, double baseline)
+        {
+            string tag = this.TagText ?? string.Empty;
+            bool marked = ChipMarked(tag);
+            string label = ChipLabel(tag);
+            Brush foreground = GridInk.Brush(this, ForegroundKey(this.TagTone));
+            double boxHeight = GridInk.Line(this, ChipSize) + (2d * TagPaddingY);
+            double cap = this.CapHeightOf(ChipSize);
+            double top = baseline - cap - Math.Floor((boxHeight - cap) / 2d);
+
+            drawingContext.DrawRoundedRectangle(
+                    GridInk.Brush(this, BackgroundKey(this.TagTone)), null, new Rect(left, top, width, boxHeight), boxHeight / 2d, boxHeight / 2d);
+
+            FormattedText text = label.Length == 0 ? null : GridInk.Text(this, label, ChipSize, GridInk.Strong, foreground);
+            double side = marked ? cap : 0d;
+            double gap = marked && text != null ? ChipMarkGap : 0d;
+            double content = side + gap + (text == null ? 0d : text.WidthIncludingTrailingWhitespace);
+            double x = left + Math.Max(0d, Math.Floor((width - content) / 2d));
+
+            if (marked)
+            {
+                double near = x + ChipMarkInset;
+                double far = x + side - ChipMarkInset;
+                double high = baseline - cap + ChipMarkInset;
+                double low = baseline - ChipMarkInset;
+                Pen pen = new Pen(foreground, MarkStroke);
+                pen.StartLineCap = PenLineCap.Round;
+                pen.EndLineCap = PenLineCap.Round;
+                pen.Freeze();
+                drawingContext.DrawLine(pen, new Point(near, high), new Point(far, low));
+                drawingContext.DrawLine(pen, new Point(far, high), new Point(near, low));
+            }
+
+            if (text != null)
+            {
+                GridInk.Draw(drawingContext, text, x + side + gap, baseline);
+            }
+        }
+
+        // 칩의 폭 — 표시(숫자 높이만 한 자리)와 간격, 글자, 좌우 여백이다. 글자가 숫자 한두 자리면 가장 넓은 두 자리 숫자의 폭으로 센다 —
+        // 한 자리와 두 자리의 칩 폭이 같아 줄마다 칩의 끝이 맞는다. 잴 때와 그릴 때 같은 값(올림)을 쓴다.
+        private double ChipWidth(string tag)
+        {
+            bool marked = ChipMarked(tag);
+            string label = ChipLabel(tag);
+            double labelWidth = label.Length == 0
+                    ? 0d
+                    : GridInk.Text(this, label, ChipSize, GridInk.Strong, null).WidthIncludingTrailingWhitespace;
+
+            if (IsShortNumber(label))
+            {
+                labelWidth = Math.Max(labelWidth, this.WidestDigits());
+            }
+
+            double side = marked ? this.CapHeightOf(ChipSize) : 0d;
+            double gap = marked && label.Length > 0 ? ChipMarkGap : 0d;
+            return Math.Ceiling(side + gap + labelWidth + (2d * ChipPaddingX));
+        }
+
+        // 칩 글자가 ✕ 표시로 시작하는가 — 표시 하나뿐이거나 표시 뒤에 빈칸이 온다(값 앞의 표시와 같은 규칙).
+        private static bool ChipMarked(string tag)
+        {
+            return tag.Length > 0 && tag[0] == FailedMark && (tag.Length == 1 || tag[1] == ' ');
+        }
+
+        // 칩에 글자로 그릴 부분 — 표시와 그 뒤 빈칸을 뺀 나머지다.
+        private static string ChipLabel(string tag)
+        {
+            if (!ChipMarked(tag))
+            {
+                return tag;
+            }
+
+            return tag.Length > 2 ? tag.Substring(2) : string.Empty;
+        }
+
+        // 숫자 한두 자리인가 — 칩 폭을 두 자리 숫자의 폭으로 맞출 글자다.
+        private static bool IsShortNumber(string label)
+        {
+            if (label.Length == 0 || label.Length > ChipDigits)
+            {
+                return false;
+            }
+
+            foreach (char letter in label)
+            {
+                if (letter < '0' || letter > '9')
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // 가장 넓은 두 자리 숫자의 폭 — 글꼴 · 크기 · 굵기 · 배율 · 화면 언어마다 한 번만 잰다(폭 기준 값의 사전을 함께 쓴다 — 열쇠의
+        // 머리가 달라 섞이지 않는다). 숫자 폭이 같은 글꼴이면 00 의 폭이다.
+        private double WidestDigits()
+        {
+            object weight = this.TryFindResource(GridInk.Strong);
+            string key = "\u0001digits"
+                    + "|" + System.Windows.Documents.TextElement.GetFontFamily(this).Source
+                    + "|" + GridInk.Size(this, ChipSize).ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                    + "|" + (weight == null ? string.Empty : weight.ToString())
+                    + "|" + VisualTreeHelper.GetDpi(this).PixelsPerDip.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
+                    + "|" + TextOptions.GetTextFormattingMode(this)
+                    + "|" + System.Globalization.CultureInfo.CurrentUICulture.Name;
+            double widest;
+
+            lock (SampleGate)
+            {
+                if (SampleWidths.TryGetValue(key, out widest))
+                {
+                    return widest;
+                }
+            }
+
+            widest = 0d;
+
+            for (int digit = 0; digit <= 9; digit++)
+            {
+                string sample = new string((char)('0' + digit), ChipDigits);
+                widest = Math.Max(widest, GridInk.Text(this, sample, ChipSize, GridInk.Strong, null).WidthIncludingTrailingWhitespace);
+            }
+
+            lock (SampleGate)
+            {
+                SampleWidths[key] = widest;
+            }
+
+            return widest;
         }
 
         // 값의 글자를 그린다 — 찾기 강조를 깔고 글자를 그린 뒤, 값 앞에 표시가 있으면 그 자리에 표시를 그린다. 자리 글자는 보이지 않게
@@ -475,10 +661,16 @@ namespace Modern.Lab.Controls.Wpf.Data
         // 숫자 · 대문자의 높이(정수 픽셀) — 글꼴의 대문자 높이 비율에 글자 크기를 곱해 반올림한다(비율을 모르면 0.7).
         private double CapHeight(Shape shape)
         {
+            return this.CapHeightOf(SizeKey(shape));
+        }
+
+        // 글자 크기 토큰으로 잰 숫자 · 대문자의 높이(정수 픽셀) — 칩은 모양(Shape)이 아니라 제 글자 크기로 잰다.
+        private double CapHeightOf(string sizeKey)
+        {
             Typeface typeface = new Typeface(
                     System.Windows.Documents.TextElement.GetFontFamily(this), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
             double ratio = typeface.CapsHeight;
-            return Math.Round(GridInk.Size(this, SizeKey(shape)) * (ratio > 0d ? ratio : 0.7d));
+            return Math.Round(GridInk.Size(this, sizeKey) * (ratio > 0d ? ratio : 0.7d));
         }
 
 

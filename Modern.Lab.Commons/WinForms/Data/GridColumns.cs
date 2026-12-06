@@ -286,6 +286,7 @@ namespace Modern.Lab.WinForms.Controls.Data
                     && current.LeftLine == next.LeftLine
                     && current.ToneMember == next.ToneMember
                     && current.ToneTagMember == next.ToneTagMember
+                    && current.ToneTagTone == next.ToneTagTone
                     && current.Format == next.Format
                     && current.TextAlignment == next.TextAlignment
                     && current.HeaderAlignment == next.HeaderAlignment

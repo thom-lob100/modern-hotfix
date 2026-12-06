@@ -41,6 +41,26 @@ namespace Modern.Lab.Report
             this.Clear();
         }
 
+        internal int MinCardWidth { get; set; }
+
+        internal int HeightFor(int width)
+        {
+            int rows = this.RowsFor(width);
+            return (this.Px(PanelHeight) * rows) + (this.Px(CardGap) * (rows - 1));
+        }
+
+        private int RowsFor(int width)
+        {
+            if (this.MinCardWidth <= 0)
+            {
+                return 1;
+            }
+
+            int gap = this.Px(CardGap);
+            double single = (width - (gap * (this.cards.Length - 1))) / (double)this.cards.Length;
+            return single >= this.Px(this.MinCardWidth) ? 1 : 2;
+        }
+
         internal void Show(RequestFlowKpi kpi)
         {
             int requests = kpi.Requests;
@@ -102,13 +122,17 @@ namespace Modern.Lab.Report
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.PixelOffsetMode = PixelOffsetMode.Half;
             int gap = this.Px(CardGap);
-            double width = Math.Max(0d, (this.ClientSize.Width - (gap * (this.cards.Length - 1))) / (double)this.cards.Length);
+            int rows = this.RowsFor(this.ClientSize.Width);
+            int perRow = (this.cards.Length + rows - 1) / rows;
+            double width = Math.Max(0d, (this.ClientSize.Width - (gap * (perRow - 1))) / (double)perRow);
 
             for (int index = 0; index < this.cards.Length; index++)
             {
-                int left = (int)Math.Round(index * (width + gap));
-                int right = (int)Math.Round((index * (width + gap)) + width);
-                this.DrawCard(graphics, this.cards[index], new Rectangle(left, 0, right - left, this.Px(PanelHeight)));
+                int column = index % perRow;
+                int top = (index / perRow) * (this.Px(PanelHeight) + gap);
+                int left = (int)Math.Round(column * (width + gap));
+                int right = (int)Math.Round((column * (width + gap)) + width);
+                this.DrawCard(graphics, this.cards[index], new Rectangle(left, top, right - left, this.Px(PanelHeight)));
             }
         }
 

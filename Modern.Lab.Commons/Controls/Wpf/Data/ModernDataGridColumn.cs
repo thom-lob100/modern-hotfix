@@ -276,6 +276,14 @@ namespace Modern.Lab.Controls.Wpf.Data
         public string ToneTagMember { get; set; }
 
         /// <summary>
+        /// Tone 전용: 값 뒤 표시의 상태 이름(<see cref="GridTones"/>, 2026-12-06) — 비면 옅은 노란 작은 표시 그대로다. 주면 그 칸의 뒤 표시를
+        /// 모두 그 상태색의 둥근 칩으로 그린다(예: <see cref="GridTones.Fail"/> 은 빨간 칩, 모르는 이름은 회색 칩). 표시 글자가 <c>✕</c> 와
+        /// 빈칸으로 시작하면(<c>✕ 2</c>) ✕ 를 선으로 그려 뒤 글자와 띄우고, 뒤 글자가 숫자 한두 자리면 두 자리 폭의 칩이 된다.
+        /// 줄마다가 아니라 칸 단위 설정이다.
+        /// </summary>
+        public string ToneTagTone { get; set; }
+
+        /// <summary>
         /// 집계 푸터의 집계 종류 (기본 None = 없음). 하나라도 지정되면 그리드
         /// 하단에 집계 행이 생기고, 이 컬럼 위치에 집계 값이 표시된다 —
         /// Sum/Average/Min/Max는 숫자로 해석되는 값만 대상으로 하고(문자열

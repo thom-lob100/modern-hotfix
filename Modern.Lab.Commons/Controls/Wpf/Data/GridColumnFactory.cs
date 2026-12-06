@@ -1319,13 +1319,17 @@ namespace Modern.Lab.Controls.Wpf.Data
             column.CanUserSort = false;
             column.CanUserResize = false;
 
-            Thickness cellPad = (Thickness)resourceSource.FindResource("Pad.Field");
+            // 목록 모양(GridLook.List)은 줄 높이와 셀 여백이 목록 토큰이다 — 기본 값으로 두면 줄 사이 세로선이 끊기고 그림이 왼쪽으로 밀린다
+            // (2026-12-06).
+            ModernDataGridControl gridControl = resourceSource as ModernDataGridControl;
+            bool list = gridControl != null && gridControl.Look == GridLook.List;
+            Thickness cellPad = (Thickness)resourceSource.FindResource(list ? "Pad.List" : "Pad.Field");
             double railWidth = GridRailElement.WidthFor(definition.RailKeyMembers);
 
             FrameworkElementFactory rail = new FrameworkElementFactory(typeof(GridRailElement));
             rail.SetValue(GridRailElement.KeyMembersProperty, definition.RailKeyMembers ?? string.Empty);
             rail.SetValue(GridRailElement.DotMembersProperty, definition.RailDotMembers ?? string.Empty);
-            rail.SetValue(FrameworkElement.HeightProperty, (double)resourceSource.FindResource("Size.RowHeight"));
+            rail.SetValue(FrameworkElement.HeightProperty, (double)resourceSource.FindResource(list ? "Size.List.RowHeight" : "Size.RowHeight"));
             rail.SetValue(FrameworkElement.WidthProperty, railWidth);
             rail.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Left);
             rail.SetValue(FrameworkElement.MarginProperty, new Thickness(-cellPad.Left, 0d, -cellPad.Right, 0d));
@@ -1333,6 +1337,17 @@ namespace Modern.Lab.Controls.Wpf.Data
             DataTemplate template = new DataTemplate();
             template.VisualTree = rail;
             column.CellTemplate = template;
+
+            // 목록 모양의 머리글은 여백이 좁고 글자가 커서 `W C L` 글자가 레일 줄에서 벗어난다 — 레일 칸의 머리글만 기본 머리글의 여백 ·
+            // 글자 크기로 둔다(줄 간격은 그 크기의 글자에 맞춘 고정 값이다, 2026-12-06).
+            if (list)
+            {
+                Style header = new Style(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader));
+                header.BasedOn = (Style)resourceSource.FindResource("ModernGridListHeaderStyle");
+                header.Setters.Add(new Setter(Control.PaddingProperty, resourceSource.FindResource("Pad.Field")));
+                header.Setters.Add(new Setter(Control.FontSizeProperty, resourceSource.FindResource("Font.Size.Label")));
+                column.HeaderStyle = header;
+            }
 
             double width = definition.Width > 0d ? definition.Width : railWidth;
             column.Width = new DataGridLength(width);
@@ -1393,6 +1408,12 @@ namespace Modern.Lab.Controls.Wpf.Data
                 Binding tagBinding = new Binding(definition.ToneTagMember);
                 tagBinding.Mode = BindingMode.OneWay;
                 tone.SetBinding(GridToneElement.TagTextProperty, tagBinding);
+            }
+
+            // 뒤 표시의 상태 이름 — 칸 단위 값이라 바인딩 없이 그대로 넣는다(비면 옅은 노란 작은 표시).
+            if (!string.IsNullOrEmpty(definition.ToneTagTone))
+            {
+                tone.SetValue(GridToneElement.TagToneProperty, definition.ToneTagTone);
             }
 
             // 폭 기준 값이 선언돼 있으면 알약 · 배지를 그 가운데 가장 넓은 글자 폭까지 넓힌다(배지 칸의 폭 통일과 같은 선언이다).
