@@ -73,6 +73,12 @@ namespace Modern.Lab.Controls.Wpf.Data
         private int highlightStart = -1;
         private int highlightEnd = -1;
 
+        // 목록 모양의 강조 키(2026-12-06) — 고른 줄의 병합 키 값. 정렬로 같은 키의 줄이 떨어져 있어도 그 키의 줄이 모두 강조된다
+        // (이웃한 줄만 보는 강조 구간으로는 떨어진 줄을 칠하지 못한다). 키가 빈 줄을 고르면 켜지지 않는다 — 그 줄 하나다.
+        private bool highlightKeyActive;
+        private object highlightKey;
+        private string highlightKeyPath = string.Empty;
+
         // 옅은 색 캐시 — 섞은 두 색이 그대로면 다시 만들지 않는다(테마를 바꾸면 두 색이 바뀌어 새로 만든다).
         private Color groupTintSurface;
         private Color groupTintSelected;
@@ -199,7 +205,19 @@ namespace Modern.Lab.Controls.Wpf.Data
         /// <summary>그 행(보이는 순서의 번호)이 강조 구간 안인지 — 그리드가 행 바탕 · 글자색을 칠할 때 묻는다.</summary>
         internal bool IsHighlighted(int itemIndex)
         {
-            return this.highlightStart >= 0 && itemIndex >= this.highlightStart && itemIndex <= this.highlightEnd;
+            if (this.highlightStart >= 0 && itemIndex >= this.highlightStart && itemIndex <= this.highlightEnd)
+            {
+                return true;
+            }
+
+            // 목록 모양 — 강조 구간 밖이어도 고른 줄과 병합 키가 같은 줄이면 강조한다(정렬로 떨어진 같은 묶음의 줄).
+            if (!this.highlightKeyActive || !this.IsListLook || itemIndex < 0 || itemIndex >= this.grid.Items.Count)
+            {
+                return false;
+            }
+
+            object key = MemberPathReader.Read(this.grid.Items[itemIndex], this.highlightKeyPath);
+            return !IsBlank(key) && AreMergeValuesEqual(key, this.highlightKey);
         }
 
         /// <summary>
@@ -294,6 +312,11 @@ namespace Modern.Lab.Controls.Wpf.Data
             if (!this.HasMergeColumns && !this.IsListLook)
             {
                 this.MoveHighlight(-1, -1, false);
+            }
+
+            if (!this.IsListLook)
+            {
+                this.ClearFrozenEdge();
             }
 
             if (!this.IsActive)
@@ -398,13 +421,24 @@ namespace Modern.Lab.Controls.Wpf.Data
             List<UIElement> next = new List<UIElement>();
             int oldStart = this.highlightStart;
             int oldEnd = this.highlightEnd;
+            bool oldKeyActive = this.highlightKeyActive;
+            object oldKey = this.highlightKey;
+            string oldKeyPath = this.highlightKeyPath;
             this.highlightStart = -1;
             this.highlightEnd = -1;
+            this.highlightKeyActive = false;
+            this.highlightKey = null;
+
+            // 목록 모양의 고정 구간 끝 선 — 긋는지 · 자리 · 그 선이 대신하는 칸의 숨김을 스팬을 만들기 전에 정한다(스팬이 숨김을 읽는다).
+            this.UpdateFrozenEdge();
 
             this.CollectSpans(previous, next);
 
             // 묶음 경계 세로선은 스팬 · 키 경계 선 뒤에 더한다 — 매번 새로 만들어 캔버스의 끝에 놓이므로 다시 쓰는 스팬 위에 그려진다.
             this.CollectGroupLines(next);
+
+            // 목록 모양의 고정 구간 끝 선도 스팬 뒤에 더한다(고정 칸의 스팬 위에 그려진다).
+            this.CollectFrozenLine(next);
 
             // 캔버스 갱신 — 다시 쓰는 스팬은 떼지 않고 그대로 두고(떼었다 붙이면 도는 테두리가 처음부터 다시 돈다) 나머지만 갈아 끼운다.
             HashSet<UIElement> keep = new HashSet<UIElement>(next);
@@ -429,7 +463,13 @@ namespace Modern.Lab.Controls.Wpf.Data
             int newEnd = this.highlightEnd;
             this.highlightStart = oldStart;
             this.highlightEnd = oldEnd;
-            bool repaint = this.itemsChanged;
+            // 강조 키(경로 · 값)가 바뀌었으면 구간이 같아도 행을 다시 칠한다(2026-12-06) — 고른 줄을 그대로 두고 병합 키 칸을 바꾸면 이웃 구간은
+            // 같아도 떨어진 줄의 강조가 달라진다. 막대는 매번 다시 그리지만 행 바탕은 알림이 가야 다시 칠해진다.
+            bool keyChanged = oldKeyActive != this.highlightKeyActive
+                    || (this.highlightKeyActive
+                            && (!string.Equals(oldKeyPath, this.highlightKeyPath, StringComparison.Ordinal)
+                                    || !AreMergeValuesEqual(oldKey, this.highlightKey)));
+            bool repaint = this.itemsChanged || keyChanged;
             this.itemsChanged = false;
             this.MoveHighlight(newStart, newEnd, repaint);
         }
@@ -560,6 +600,19 @@ namespace Modern.Lab.Controls.Wpf.Data
                     this.highlightStart = from;
                     this.highlightEnd = to;
                 }
+
+                // 목록 모양 — 고른 줄의 키를 적어 둔다. 줄을 칠할 때 · 막대 조각을 세울 때 줄마다 이 키와 견준다(IsHighlighted).
+                if (list && keyPath.Length > 0)
+                {
+                    object selectedKey = MemberPathReader.Read(this.grid.Items[selectedIndex], keyPath);
+
+                    if (!IsBlank(selectedKey))
+                    {
+                        this.highlightKeyActive = true;
+                        this.highlightKey = selectedKey;
+                        this.highlightKeyPath = keyPath;
+                    }
+                }
             }
 
             CultureInfo culture = GridFindController.CellCultureOf(this.grid);
@@ -667,7 +720,7 @@ namespace Modern.Lab.Controls.Wpf.Data
                                 columnIndex >= frozen ? frozenWidth : 0d,
                                 runStart, runEnd, isCurrent, isFindCurrent, culture,
                                 rowHeight, Math.Max(runStart, firstVisible), Math.Min(runEnd, lastVisible), hoveredIndex,
-                                reuse, template, firstItem);
+                                reuse, template, firstItem, this.grid.Columns[columnIndex]);
 
                         if (spanKey != null)
                         {
@@ -766,7 +819,7 @@ namespace Modern.Lab.Controls.Wpf.Data
                     next.Add(bandLine);
                 }
 
-                if (this.highlightStart >= 0 && index >= this.highlightStart && index <= this.highlightEnd)
+                if (this.IsHighlighted(index))
                 {
                     System.Windows.Shapes.Rectangle piece = new System.Windows.Shapes.Rectangle();
                     piece.Width = ListBarWidth;
@@ -777,7 +830,8 @@ namespace Modern.Lab.Controls.Wpf.Data
                     // 줄 높이에서 다른 줄의 높이를 빼 어림하면 줄을 펼쳤을 때 조각이 펼친 내용 쪽으로 밀리고, 띠 수가 줄마다 다르면 배율이
                     // 100%가 아닐 때 한 픽셀 어긋났다(2026-12-04, 코덱스 b40963c2 검토). 이어지는 조각은 줄의 아래 끝(= 다음 줄의 시작)까지라
                     // 펼친 내용 옆으로도 이어지고, 끝나는 조각은 칸의 아래 선 앞까지다.
-                    bool continues = index < this.highlightEnd && this.BandAt(index + 1) <= 0d;
+                    // 같은 묶음의 줄이 정렬로 떨어져 있으면 이어진 구간마다 막대가 따로 선다 — 다음 줄이 강조 줄일 때만 잇는다.
+                    bool continues = this.IsHighlighted(index + 1) && this.BandAt(index + 1) <= 0d;
                     FrameworkElement cells = FindCells(row, 3);
                     double pieceTop = cells == null ? top + band : cells.TranslatePoint(new Point(0d, 0d), this.canvas).Y;
                     double cellsBottom = cells == null ? top + row.ActualHeight : pieceTop + cells.ActualHeight;
@@ -938,11 +992,15 @@ namespace Modern.Lab.Controls.Wpf.Data
 
             // 고정 구간의 실제 오른쪽 끝 — 스크롤 구간의 선이 고정 칸 위에 걸치지 않게 이 자리와 견준다.
             double frozenEdge = frozen > 0 ? this.HeaderRightEdge(frozen - 1, frozenWidth) : 0d;
-            Brush lineBrush = (Brush)this.resourceSource.FindResource("Brush.Border");
+
+            // 목록 모양(2026-12-06) — 묶음 경계도 칸 사이의 옅은 선이다. 경계 오른쪽 칸에 왼쪽 세로선이 켜져 있으면 그 선(셀 · 스팬이 긋는다)이
+            // 경계선을 대신한다 — 둘 다 그으면 이웃한 두 픽셀이 한 줄의 두꺼운 선으로 보인다.
+            bool list = this.IsListLook;
+            Brush lineBrush = (Brush)this.resourceSource.FindResource(list ? "Brush.List.ColumnLine" : "Brush.Border");
 
             foreach (int boundary in this.groupBoundaryIndexes)
             {
-                if (boundary >= columnCount)
+                if (boundary >= columnCount || (list && GridLookAttach.GetLeftLine(this.grid.Columns[boundary])))
                 {
                     continue;
                 }
@@ -976,6 +1034,307 @@ namespace Modern.Lab.Controls.Wpf.Data
                 Canvas.SetTop(line, headerHeight);
                 next.Add(line);
             }
+        }
+
+        // ===== 목록 모양의 고정 구간 끝 선 (2026-12-06) =====
+        // 칸을 고정하고 가로로 밀면 고정 칸 바로 오른쪽 칸의 왼쪽 세로선이 그 칸과 함께 고정 구간 밑으로 들어가, 고정 구간과 스크롤 구간의
+        // 경계가 보이지 않는다. 그 경계의 선은 여기 한 곳에서만 긋는다 — 가로로 밀려 있는 동안 고정 칸 쪽 마지막 장치 픽셀에 긋고(끝 선),
+        // 그 선에서 한 장치 픽셀 안에 제 왼쪽 세로선이 걸린 셀과 병합 스팬은 제 선을 긋지 않는다 — 셀은 칸에 얹는 표시
+        // (GridLookAttach.LeftLineHidden, 셀의 실제 자리로 정한다)로, 스팬은 그 표시가 켜져 있거나 제가 놓이는 자리로 보아 걸릴 때다.
+        // 숨긴 칸의 셀과 머리글이 스크롤 구간의 첫 픽셀에 왼쪽 끝을 딱 대고 있으면(칸 경계에 맞춰 민 자리) 끝 선을 그 픽셀에 긋는다 —
+        // 그 셀의 선이 서던 자리이자 머리글의 선이 서 있는 자리라, 고정 칸 쪽에 그으면 본문 선만 머리글 선보다 한 픽셀 왼쪽이 된다.
+        // 이 오버레이의 다른 계산(병합 스팬 · 묶음 경계선)은 칸의 컬렉션 순서가 표시 순서이고 숨은 칸이 없다고 전제한다(docs/OPEN.md).
+        // 전에는 "그 자리에 이미 보이는 선이 있는지"를 맞춰 보고 끝 선을 생략했는데, 칸 폭이 소수이거나 배율이 100%가 아니면 셀 · 병합 스팬 ·
+        // 머리글이 서로 한 픽셀씩 다르게 놓여 맞춰 볼 때마다 어긋났다(코덱스 검토 2e1c42f8 ~ 1fd628cc).
+        // 밀지 않았을 때(가로 오프셋 0)는 아무것도 하지 않는다 — 첫 스크롤 칸의 제 선이 머리글의 선과 같은 자리에 서 있다.
+        // 머리글의 선은 숨기지 않는다(끝 선은 본문에만 선다).
+
+        // 이번 배치에서 끝 선을 긋는지, 그 왼쪽 끝(캔버스 좌표)과 폭(장치 픽셀 하나).
+        private bool frozenLineShown;
+        private double frozenLineLeft;
+        private double frozenLineWidth = 1d;
+
+        // 끝 선이 선 장치 픽셀과 그때의 배율(장치 픽셀 / DIP) — 병합 스팬이 제 왼쪽 세로선을 그을지 제 자리로 판단할 때 견준다.
+        private double frozenLinePixel;
+        private double frozenLineScale = 1d;
+
+        // 끝 선을 그을지 · 어디에 그을지를 정하고, 그 선이 대신하는 칸의 왼쪽 세로선을 숨긴다(끝 선을 긋지 않으면 숨김을 모두 푼다).
+        private void UpdateFrozenEdge()
+        {
+            this.frozenLineShown = false;
+            double horizontalOffset = this.scrollViewer == null ? 0d : this.scrollViewer.HorizontalOffset;
+
+            // 보이는 칸을 표시 순서(DisplayIndex)로 훑는다 — 숨은 칸은 자리를 차지하지 않고, 고정 여부는 WPF 가 정한 값(IsFrozen)을 따른다.
+            // 고정 칸은 표시 순서의 앞쪽에 이어져 있다.
+            List<DataGridColumn> shown = new List<DataGridColumn>();
+
+            if (this.IsListLook && this.scrollViewer != null && this.grid.Items.Count > 0 && horizontalOffset > 0d)
+            {
+                foreach (DataGridColumn column in this.grid.Columns)
+                {
+                    if (column.Visibility == Visibility.Visible)
+                    {
+                        shown.Add(column);
+                    }
+                }
+
+                shown.Sort(delegate (DataGridColumn left, DataGridColumn right) { return left.DisplayIndex.CompareTo(right.DisplayIndex); });
+            }
+
+            DataGridColumn lastFrozen = null;
+            int firstScroll = -1;
+            double frozenWidth = 0d;
+
+            for (int position = 0; position < shown.Count; position++)
+            {
+                if (!shown[position].IsFrozen)
+                {
+                    firstScroll = position;
+                    break;
+                }
+
+                lastFrozen = shown[position];
+                frozenWidth += shown[position].ActualWidth;
+            }
+
+            double scale = VisualTreeHelper.GetDpi(this.canvas).DpiScaleX;
+            double viewportWidth = this.scrollViewer == null ? 0d : this.scrollViewer.ViewportWidth;
+            double edge = 0d;
+            double linePixel = 0d;
+
+            // 끝 선은 첫 스크롤 칸이 왼쪽 세로선을 가질 때만 있다 — 그 경계에 원래 선이 없으면 긋지 않는다.
+            if (scale > 0d && lastFrozen != null && firstScroll >= 0 && GridLookAttach.GetLeftLine(shown[firstScroll]))
+            {
+                // 고정 구간의 끝 — 마지막 고정 칸 셀의 실제 오른쪽 끝. 실체화된 셀이 없으면 머리글의 자리로 잡는다.
+                int lastFrozenIndex = this.grid.Columns.IndexOf(lastFrozen);
+                DataGridCell lastFrozenCell = this.RealizedCell(lastFrozenIndex);
+                edge = lastFrozenCell != null
+                        ? lastFrozenCell.TranslatePoint(new Point(lastFrozenCell.ActualWidth, 0d), this.canvas).X
+                        : this.HeaderRightEdge(lastFrozenIndex, frozenWidth);
+                linePixel = Math.Round(edge * scale) - 1d;
+
+                // 끝이 화면 밖이면 긋지 않는다.
+                if (linePixel >= 0d && linePixel / scale < viewportWidth)
+                {
+                    this.frozenLineShown = true;
+                    this.frozenLineLeft = linePixel / scale;
+                    this.frozenLineWidth = 1d / scale;
+                    this.frozenLinePixel = linePixel;
+                    this.frozenLineScale = scale;
+                }
+            }
+
+            // 숨김 — 끝 선을 그을 때만, 그 선이 대신하는 경계(끝 선에서 한 장치 픽셀 안에 왼쪽 세로선이 걸린 스크롤 칸)에 건다.
+            HashSet<DataGridColumn> hidden = new HashSet<DataGridColumn>();
+            bool moveToEdge = false;
+
+            if (this.frozenLineShown)
+            {
+                double scrolled = 0d;
+
+                for (int position = firstScroll; position < shown.Count; position++)
+                {
+                    DataGridColumn column = shown[position];
+                    double computedLeft = edge + scrolled - horizontalOffset;
+                    scrolled += column.ActualWidth;
+
+                    // 끝 선에서 오른쪽으로 멀어진 칸부터는 볼 것이 없다(배치의 반올림은 한두 픽셀이다). 왼쪽으로 먼 칸은 고정 구간 밑이다.
+                    if ((computedLeft * scale) - linePixel > 4d)
+                    {
+                        break;
+                    }
+
+                    if (linePixel - (computedLeft * scale) > 4d || !GridLookAttach.GetLeftLine(column))
+                    {
+                        continue;
+                    }
+
+                    bool atEdge;
+
+                    if (this.IsLineAtFrozenLine(column, computedLeft, linePixel, scale, out atEdge))
+                    {
+                        hidden.Add(column);
+                        moveToEdge = moveToEdge || atEdge;
+                    }
+                }
+            }
+
+            foreach (DataGridColumn column in this.grid.Columns)
+            {
+                bool hide = hidden.Contains(column);
+
+                if (GridLookAttach.GetLeftLineHidden(column) != hide)
+                {
+                    GridLookAttach.SetLeftLineHidden(column, hide);
+                }
+            }
+
+            // 숨긴 칸의 셀과 머리글이 스크롤 구간의 첫 픽셀에 딱 닿아 있으면 끝 선을 그 픽셀로 옮긴다(그 픽셀이 화면 안일 때).
+            if (moveToEdge && (linePixel + 1d) / scale < viewportWidth)
+            {
+                this.frozenLineLeft = (linePixel + 1d) / scale;
+                this.frozenLinePixel = linePixel + 1d;
+            }
+        }
+
+        // 그 칸 셀의 왼쪽 세로선이 끝 선에서 한 장치 픽셀 안에 걸리는지 — 끝 선이 대신하는 경계다. 셀의 왼쪽 끝(배치가 끝난 실제 자리 —
+        // 실체화된 셀이 없으면 셈한 자리)으로만 본다. 이 표시(LeftLineHidden)가 켜지면 셀의 선과 그 칸 병합 스팬의 선이 함께 숨는다 —
+        // 스팬은 여기에 더해 제가 놓이는 자리로도 판단한다(IsSpanLineAtFrozenLine). 전에는 병합 칸이면 스팬이 놓일 자리까지 함께 봐서
+        // 이 표시를 켰고, 그래서 실제로 합쳐진 줄이 없는데도 한 픽셀 떨어진
+        // 셀의 선까지 숨겼다(2026-12-06, 코덱스 8d1a7a98 검토 — 칸 폭이 소수이면 스팬 자리와 셀 자리가 한 픽셀 다를 수 있다).
+        // atEdge 는 끝 선을 스크롤 구간의 첫 픽셀(E — 끝 선 바로 오른쪽)로 옮겨도 되는지다: 그 칸의 셀이 실체화돼 있고, 고정 구간에 잘리지
+        // 않았고, 셀과 머리글의 왼쪽 장치 픽셀이 모두 E 일 때만 참이다. 그 픽셀은 그 셀의 선이 서던 자리(내용은 선 두께만큼 들어가 있다)이자
+        // 머리글의 선이 서 있는 자리다. 하나라도 아니면 끝 선은 고정 칸 쪽에 남는다.
+        private bool IsLineAtFrozenLine(DataGridColumn column, double computedLeft, double linePixel, double scale, out bool atEdge)
+        {
+            atEdge = false;
+            int columnIndex = this.grid.Columns.IndexOf(column);
+            DataGridCell cell = this.RealizedCell(columnIndex);
+            double cellLeft = cell == null ? computedLeft : cell.TranslatePoint(new Point(0d, 0d), this.canvas).X;
+            double cellPixel = Math.Round(cellLeft * scale);
+
+            if (Math.Abs(cellPixel - linePixel) > 1d)
+            {
+                return false;
+            }
+
+            // 잘린 왼쪽 폭 — WPF 는 고정 칸 밑에 걸친 셀의 왼쪽을 잘라 낸다(Clip). 잘림이 없으면 0, 통째로 가려졌으면(빈 영역) 무한대다.
+            double clipLeft = cell == null || cell.Clip == null ? 0d : cell.Clip.Bounds.Left;
+
+            if (cell != null && cellPixel == linePixel + 1d && clipLeft * scale < 0.5d)
+            {
+                double headerLeft = this.HeaderLeft(columnIndex, scale);
+                atEdge = !double.IsNaN(headerLeft) && Math.Round(headerLeft * scale) == linePixel + 1d;
+            }
+
+            return true;
+        }
+
+        // 병합 스팬의 왼쪽 세로선이 끝 선에서 한 장치 픽셀 안에 걸리는지 — 스팬이 실제로 놓이는 자리(스팬의 왼쪽 끝, 캔버스 좌표)로 본다.
+        // 끝 선을 긋지 않거나 고정 칸의 스팬이면 걸리지 않는다. 끝 선이 스크롤 구간의 첫 픽셀로 옮겨 갔으면 그 픽셀을 기준으로 한다.
+        private bool IsSpanLineAtFrozenLine(double spanLeft, DataGridColumn column)
+        {
+            return this.frozenLineShown && !column.IsFrozen
+                    && Math.Abs(Math.Round(spanLeft * this.frozenLineScale) - this.frozenLinePixel) <= 1d;
+        }
+
+        // 그 칸 머리글의 실제 왼쪽 끝(캔버스 좌표) — 머리글 칸이 실체화돼 있고 배치가 끝났고, 왼쪽이 고정 칸에 잘려 있지 않을 때만
+        // (머리글도 고정 칸 밑에 걸치면 WPF 가 왼쪽을 잘라 낸다 — 왼쪽 끝이 그 자리여도 선은 보이지 않는다). 아니면 NaN.
+        private double HeaderLeft(int columnIndex, double scale)
+        {
+            if (this.headersPresenter == null && this.scrollViewer != null && this.scrollViewer.Template != null)
+            {
+                this.headersPresenter = this.scrollViewer.Template.FindName("PART_ColumnHeadersPresenter", this.scrollViewer)
+                        as System.Windows.Controls.Primitives.DataGridColumnHeadersPresenter;
+            }
+
+            if (this.headersPresenter == null)
+            {
+                return double.NaN;
+            }
+
+            System.Windows.Controls.Primitives.DataGridColumnHeader header =
+                    this.headersPresenter.ItemContainerGenerator.ContainerFromIndex(columnIndex)
+                            as System.Windows.Controls.Primitives.DataGridColumnHeader;
+
+            if (header == null || header.Column != this.grid.Columns[columnIndex]
+                    || !header.IsArrangeValid || !header.IsVisible || header.ActualWidth <= 0d)
+            {
+                return double.NaN;
+            }
+
+            // 잘린 왼쪽 폭이 장치 반 픽셀 이상이면 그 머리글의 왼쪽 선은 보이지 않는다(빈 영역이면 무한대다).
+            if (header.Clip != null && header.Clip.Bounds.Left * scale >= 0.5d)
+            {
+                return double.NaN;
+            }
+
+            return header.TranslatePoint(new Point(0d, 0d), this.canvas).X;
+        }
+
+        // 끝 선 — 실체화된 줄마다 칸이 놓인 높이에만 긋는다. 줄 위의 묶음 띠(와 띠 위쪽 선) · 줄 아래의 펼친 내용은 보이는 폭 전체를 쓰는
+        // 자리라 가로지르지 않는다.
+        private void CollectFrozenLine(List<UIElement> next)
+        {
+            if (!this.frozenLineShown)
+            {
+                return;
+            }
+
+            Brush lineBrush = (Brush)this.resourceSource.FindResource("Brush.List.ColumnLine");
+
+            foreach (DataGridRow row in this.RealizedRows())
+            {
+                if (row.GetIndex() < 0 || !row.IsVisible)
+                {
+                    continue;
+                }
+
+                System.Windows.Controls.Primitives.DataGridCellsPresenter cells = FindCells(row, 3);
+
+                if (cells == null || cells.ActualHeight <= 0d)
+                {
+                    continue;
+                }
+
+                int rowIndex = row.GetIndex();
+                double cellsTop = cells.TranslatePoint(new Point(0d, 0d), this.canvas).Y;
+                double cellsBottom = cellsTop + cells.ActualHeight;
+
+                // 바로 아래 줄에 띠가 서면 띠의 위쪽 선이 이 줄의 아래 끝에서 선 두께만큼 위에 덮여 있다(CollectListMarks). 그 선과 실제로
+                // 겹치는 만큼만 짧게 긋는다 — 이 줄을 펼쳤으면 띠 선은 펼친 내용 아래에 있어 칸과 겹치지 않으므로 칸 끝까지 긋는다.
+                if (rowIndex + 1 < this.grid.Items.Count && this.BandAt(rowIndex + 1) > 0d)
+                {
+                    double bandLineTop = row.TranslatePoint(new Point(0d, row.ActualHeight), this.canvas).Y - this.ListBandLine;
+                    cellsBottom = Math.Min(cellsBottom, bandLineTop);
+                }
+
+                System.Windows.Shapes.Rectangle piece = new System.Windows.Shapes.Rectangle();
+                piece.Width = this.frozenLineWidth;
+                piece.Height = Math.Max(0d, cellsBottom - cellsTop);
+                piece.Fill = lineBrush;
+                piece.SnapsToDevicePixels = true;
+                piece.IsHitTestVisible = false;
+                Canvas.SetLeft(piece, this.frozenLineLeft);
+                Canvas.SetTop(piece, cellsTop);
+                next.Add(piece);
+            }
+        }
+
+        // 목록 모양이 아니게 됐을 때 — 끝 선을 지우고 칸에 걸어 둔 숨김을 모두 푼다(칸을 그대로 둔 채 모양만 바뀌는 경로가 있다).
+        private void ClearFrozenEdge()
+        {
+            this.frozenLineShown = false;
+
+            foreach (DataGridColumn column in this.grid.Columns)
+            {
+                if (GridLookAttach.GetLeftLineHidden(column))
+                {
+                    GridLookAttach.SetLeftLineHidden(column, false);
+                }
+            }
+        }
+
+        // 화면에 실체화된 줄 가운데 하나에서 그 칸의 셀을 찾는다(배치가 끝난 것만) — 칸의 실제 가로 자리를 읽는 데 쓴다. 줄마다 같은 자리다.
+        private DataGridCell RealizedCell(int columnIndex)
+        {
+            foreach (DataGridRow row in this.RealizedRows())
+            {
+                if (row.GetIndex() < 0 || !row.IsVisible)
+                {
+                    continue;
+                }
+
+                System.Windows.Controls.Primitives.DataGridCellsPresenter cells = FindCells(row, 3);
+                DataGridCell cell = cells == null ? null : cells.ItemContainerGenerator.ContainerFromIndex(columnIndex) as DataGridCell;
+
+                if (cell != null && cell.IsArrangeValid && cell.ActualWidth > 0d)
+                {
+                    return cell;
+                }
+            }
+
+            return null;
         }
 
         // 그 칸 머리글의 오른쪽 끝(캔버스 좌표). 배치는 칸마다 장치 픽셀로 반올림되므로(UseLayoutRounding) 누적 폭으로 계산한 자리는
@@ -1217,7 +1576,8 @@ namespace Modern.Lab.Controls.Wpf.Data
                 int hoveredIndex,
                 Border reuse,
                 DataTemplate template,
-                object firstItem)
+                object firstItem,
+                DataGridColumn column)
         {
             // 목록 모양 — 병합 칸도 줄과 같은 표시다: 줄이 옅은 선택색으로 칠해지는 조건(고른 줄 · 고른 줄의 묶음에 든 줄) 그대로, 그 줄
             // 높이만큼만 옅은 선택색 띠를 깐다. 여러 줄을 고르면 병합 칸에도 이어지고, 구간이 고른 줄을 넘어 이어져도 고르지 않은 줄 쪽은
@@ -1368,7 +1728,7 @@ namespace Modern.Lab.Controls.Wpf.Data
             if (!hasContent && template != null)
             {
                 ContentPresenter presenter = this.CreateSpanPresenter(
-                        template, firstItem, list ? "Brush.List.Text" : this.SpanTextKey(definition, firstItem, runStart, runEnd, fullySelected));
+                        template, firstItem, list ? "Brush.List.Text" : this.SpanTextKey(definition, firstItem, runStart, runEnd, fullySelected), column);
 
                 if (selectedBands == null || !NeedsBandLayer(definition, firstItem))
                 {
@@ -1388,7 +1748,7 @@ namespace Modern.Lab.Controls.Wpf.Data
 
                     // 띠 안쪽 겹은 글자만 그린다 — 도는 테두리는 늘 숨겨, 나중에 회전 값이 켜져도(병합을 다시 그리지 않는 객체 목록 등)
                     // 테두리가 둘이 되지 않는다(2026-12-01, 코덱스 7f7006a 검토).
-                    ContentPresenter selectedPresenter = this.CreateSpanPresenter(template, firstItem, "Brush.SelectedText");
+                    ContentPresenter selectedPresenter = this.CreateSpanPresenter(template, firstItem, "Brush.SelectedText", column);
                     selectedPresenter.Loaded += HideSpinBorders;
                     PaintOnlyLayer insideBadge = new PaintOnlyLayer();
                     insideBadge.Children.Add(selectedPresenter);
@@ -1403,7 +1763,7 @@ namespace Modern.Lab.Controls.Wpf.Data
                 // 구간 전체가 선택색으로 칠해지면 글자도 선택 글자색이다 — 선택색이 진한 테마에서 기본 글자색은 그 위에서 읽히지 않는다.
                 TextBlock text = this.CreateSpanText(
                         definition, value, culture, isFindCurrent,
-                        list ? "Brush.List.Text" : fullySelected ? "Brush.SelectedText" : "Brush.TextPrimary");
+                        list ? "Brush.List.Text" : fullySelected ? "Brush.SelectedText" : "Brush.TextPrimary", column);
                 Geometry bands = selectedBands;
 
                 if (bands == null)
@@ -1424,12 +1784,30 @@ namespace Modern.Lab.Controls.Wpf.Data
 
                     // 띠 안쪽 겹은 그리기 전용이다 — 화면 낭독기가 같은 값을 두 번 읽지 않게 자동화 트리에서 뺀다(2026-12-01, 코덱스 c7f6873d 검토).
                     PaintOnlyLayer inside = new PaintOnlyLayer();
-                    inside.Children.Add(this.CreateSpanText(definition, value, culture, isFindCurrent, "Brush.SelectedText"));
+                    inside.Children.Add(this.CreateSpanText(definition, value, culture, isFindCurrent, "Brush.SelectedText", column));
                     inside.Clip = bands;
 
                     layout.Children.Add(outside);
                     layout.Children.Add(inside);
                 }
+            }
+
+            // 목록 모양 — 왼쪽 세로선이 켜진 칸은 스팬에도 같은 선을 긋는다(스팬의 바탕이 그 아래 셀의 선을 덮는다, 2026-12-06).
+            // 다시 쓰는 스팬은 위에서 사각형을 모두 걷었으므로 매번 새로 얹는다.
+            // 고정 구간 끝 선이 대신하는 자리에 걸린 스팬은 긋지 않는다 — 그 칸 셀의 선이 숨겨져 있거나(LeftLineHidden), 스팬이 놓인 자리
+            // (left)로 보아 걸릴 때다. 같은 칸의 셀과 스팬은 같은 경계의 선이라, 끝 선이 셀의 선을 대신하면 스팬의 선도 대신한다 — 스팬 자리만
+            // 보면 배율이 100%가 아닐 때 배치가 스팬을 한 픽셀 옮겨 놓아, 셈으로는 떨어져 있는데 실제로는 끝 선 바로 옆에 그려졌다
+            // (2026-12-06, 코덱스 3d0a5eb6 검토 — 150%). 셀의 숨김 표시는 셀 자리로만 정한다(그 반대 방향으로는 걸지 않는다).
+            if (list && column != null && GridLookAttach.GetLeftLine(column)
+                    && !GridLookAttach.GetLeftLineHidden(column) && !this.IsSpanLineAtFrozenLine(left, column))
+            {
+                System.Windows.Shapes.Rectangle leftLine = new System.Windows.Shapes.Rectangle();
+                leftLine.Width = 1d;
+                leftLine.HorizontalAlignment = HorizontalAlignment.Left;
+                leftLine.Fill = (Brush)this.resourceSource.FindResource("Brush.List.ColumnLine");
+                leftLine.SnapsToDevicePixels = true;
+                leftLine.IsHitTestVisible = false;
+                layout.Children.Add(leftLine);
             }
 
             if (isCurrent && !list)
@@ -1448,15 +1826,30 @@ namespace Modern.Lab.Controls.Wpf.Data
         }
 
         // 배지 스팬의 내용 — 그 칸의 셀 템플릿을 구간 첫 행의 항목으로 그린다. 글자만 보이는 배지는 이 표시기의 글자색(foregroundKey)을 따른다.
-        private ContentPresenter CreateSpanPresenter(DataTemplate template, object firstItem, string foregroundKey)
+        private ContentPresenter CreateSpanPresenter(DataTemplate template, object firstItem, string foregroundKey, DataGridColumn column)
         {
             ContentPresenter presenter = new ContentPresenter();
             presenter.Content = firstItem;
             presenter.ContentTemplate = template;
             presenter.VerticalAlignment = VerticalAlignment.Center;
-            presenter.Margin = (Thickness)this.resourceSource.FindResource("Pad.Field");
+            presenter.Margin = this.SpanPadding(column);
             presenter.SetValue(TextElement.ForegroundProperty, this.resourceSource.FindResource(foregroundKey));
             return presenter;
+        }
+
+        // 스팬 내용의 좌우 여백 — 그 아래 셀과 같다. 기본 모양은 셀 여백(Pad.Field)이고, 목록 모양은 목록 여백(Pad.List)에 그 칸의 들임
+        // (왼쪽 세로선 두께 등 — GridLookAttach.ContentInset)을 더한다. 전에는 목록 모양에서도 Pad.Field 라 합친 칸의 글자가 옆 칸보다
+        // 오른쪽에 섰다(2026-12-06).
+        private Thickness SpanPadding(DataGridColumn column)
+        {
+            if (!this.IsListLook)
+            {
+                return (Thickness)this.resourceSource.FindResource("Pad.Field");
+            }
+
+            Thickness pad = (Thickness)this.resourceSource.FindResource("Pad.List");
+            Thickness inset = column == null ? new Thickness(0d) : GridLookAttach.GetContentInset(column);
+            return new Thickness(pad.Left + inset.Left, pad.Top + inset.Top, pad.Right + inset.Right, pad.Bottom + inset.Bottom);
         }
 
         // 합친 배지의 내용 표시기 글자색(글자만 보이는 배지가 따른다) — 구간 전체가 선택되면 선택 글자색. 테두리가 도는 글자만 보이는 배지는
@@ -1602,15 +1995,16 @@ namespace Modern.Lab.Controls.Wpf.Data
                 object value,
                 CultureInfo culture,
                 bool isFindCurrent,
-                string foregroundKey)
+                string foregroundKey,
+                DataGridColumn column)
         {
             TextBlock text = new TextBlock();
             text.Text = GridFindController.CellDisplayText(value, definition.Format, culture);
-            text.FontSize = (double)this.resourceSource.FindResource("Font.Size.Body");
+            text.FontSize = (double)this.resourceSource.FindResource(this.IsListLook ? "Font.Size.List" : "Font.Size.Body");
             text.Foreground = (Brush)this.resourceSource.FindResource(foregroundKey);
             text.TextTrimming = TextTrimming.CharacterEllipsis;
             text.VerticalAlignment = VerticalAlignment.Center;
-            text.Margin = (Thickness)this.resourceSource.FindResource("Pad.Field");
+            text.Margin = this.SpanPadding(column);
 
             if (this.findKeyword.Length > 0
                     && text.Text.IndexOf(this.findKeyword, StringComparison.OrdinalIgnoreCase) >= 0)
@@ -1691,6 +2085,14 @@ namespace Modern.Lab.Controls.Wpf.Data
                 DependencyPropertyDescriptor
                         .FromProperty(DataGridColumn.ActualWidthProperty, typeof(DataGridColumn))
                         .AddValueChanged(column, this.OnColumnWidthChanged);
+
+                // 칸을 숨기거나 보이는 순서를 바꿔도 다시 그린다 — 폭이 그대로여도 고정 구간의 끝과 그 옆 칸이 달라진다(2026-12-06).
+                DependencyPropertyDescriptor
+                        .FromProperty(DataGridColumn.VisibilityProperty, typeof(DataGridColumn))
+                        .AddValueChanged(column, this.OnColumnWidthChanged);
+                DependencyPropertyDescriptor
+                        .FromProperty(DataGridColumn.DisplayIndexProperty, typeof(DataGridColumn))
+                        .AddValueChanged(column, this.OnColumnWidthChanged);
                 this.watchedColumns.Add(column);
             }
         }
@@ -1716,6 +2118,12 @@ namespace Modern.Lab.Controls.Wpf.Data
             {
                 DependencyPropertyDescriptor
                         .FromProperty(DataGridColumn.ActualWidthProperty, typeof(DataGridColumn))
+                        .RemoveValueChanged(column, this.OnColumnWidthChanged);
+                DependencyPropertyDescriptor
+                        .FromProperty(DataGridColumn.VisibilityProperty, typeof(DataGridColumn))
+                        .RemoveValueChanged(column, this.OnColumnWidthChanged);
+                DependencyPropertyDescriptor
+                        .FromProperty(DataGridColumn.DisplayIndexProperty, typeof(DataGridColumn))
                         .RemoveValueChanged(column, this.OnColumnWidthChanged);
             }
 
@@ -1759,7 +2167,12 @@ namespace Modern.Lab.Controls.Wpf.Data
         {
             // 내용 높이만 바뀐 경우도 다시 그린다 — 줄을 펼치거나 접으면 스크롤 위치와 보이는 영역은 그대로인 채 줄들의 자리가 바뀐다.
             // 목록 모양의 묶음 막대는 줄의 실제 자리에 서므로, 무시하면 접은 뒤에도 펼쳤을 때의 길이로 남았다(2026-12-04, 코덱스 4b54a57e 검토).
-            if (Math.Abs(e.VerticalChange) > 0.001
+            // 가로 오프셋이 0 과 양수 사이를 오가면 변화량이 아무리 작아도 다시 그린다 — 목록 모양의 고정 구간 끝 선은 밀렸는지(0 보다 큰지)로
+            // 갈린다(2026-12-06).
+            bool crossedZero = e.HorizontalChange != 0d && (e.HorizontalOffset > 0d) != (e.HorizontalOffset - e.HorizontalChange > 0d);
+
+            if (crossedZero
+                    || Math.Abs(e.VerticalChange) > 0.001
                     || Math.Abs(e.HorizontalChange) > 0.001
                     || Math.Abs(e.ViewportHeightChange) > 0.001
                     || Math.Abs(e.ViewportWidthChange) > 0.001

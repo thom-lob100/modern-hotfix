@@ -463,10 +463,23 @@
                                 <DataTrigger Binding="{Binding Column.(data:GridLookAttach.LeftLine), RelativeSource={RelativeSource Self}, FallbackValue=False}" Value="True">
                                     <Setter TargetName="LeftLine" Property="Visibility" Value="Visible" />
                                 </DataTrigger>
+                                <!-- 고정 구간 끝 선이 대신하는 칸은 제 왼쪽 세로선을 긋지 않는다(2026-12-06) — 칸을 고정하고 가로로 밀었을 때
+                                     그리드가 그 칸에 LeftLineHidden 을 켠다(병합 오버레이). 뒤에 둔 트리거라 위의 Visible 을 이긴다. -->
+                                <DataTrigger Binding="{Binding Column.(data:GridLookAttach.LeftLineHidden), RelativeSource={RelativeSource Self}, FallbackValue=False}" Value="True">
+                                    <Setter TargetName="LeftLine" Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
+                <!-- 고른 줄의 셀도 글자색은 목록 글자색 그대로다 — 이 트리거가 없으면 WPF 기본 셀 스타일의 선택 트리거가 시스템 선택 글자색
+                     (창이 활성이면 흰색 · 비활성이면 검정)을 입혀, 옅은 선택 바탕 위의 글자 칸 · 레일이 읽히지 않는다(2026-12-06 — 상태 칸은
+                     제 색을 써서 드러나지 않았다). -->
+                <Style.Triggers>
+                    <Trigger Property="IsSelected" Value="True">
+                        <Setter Property="Foreground" Value="{StaticResource Brush.List.Text}" />
+                    </Trigger>
+                </Style.Triggers>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>

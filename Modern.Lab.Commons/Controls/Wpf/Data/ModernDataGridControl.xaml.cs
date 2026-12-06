@@ -493,7 +493,8 @@ namespace Modern.Lab.Controls.Wpf.Data
                 this.GroupHeaderStrip,
                 this.GroupHeaderCanvas,
                 this,
-                this.ResolvedFontWidthRatio);
+                this.ResolvedFontWidthRatio,
+                delegate { return this.IsListLook; });
             this.footerController = new GridFooterController(
                 this.InnerDataGrid,
                 this.FooterStrip,
@@ -662,6 +663,20 @@ namespace Modern.Lab.Controls.Wpf.Data
 
         // 묶음 경계 세로선을 켜고 끈다 — 병합 오버레이가 선만 더하거나 뺀다(병합 스팬은 그대로 둔다).
         // 병합 칸이 없는 그리드는 이때 칸 폭 감시 · 스크롤 훅이 붙고 떨어진다.
+        /// <summary>
+        /// 화면 배율이 바뀌었다(모니터별 배율을 쓰는 호스트에서 배율이 다른 모니터로 옮김 등) — 병합 오버레이를 다시 그린다. 스크롤 위치와
+        /// 논리 크기가 그대로여도 목록 모양의 고정 구간 끝 선은 장치 픽셀로 자리 · 폭 · 숨김을 정하므로 다시 셈해야 한다(2026-12-06).
+        /// </summary>
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+
+            if (this.mergeController != null)
+            {
+                this.mergeController.QueueRefresh();
+            }
+        }
+
         private static void OnShowHeaderGroupLinesChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
         {
             ((ModernDataGridControl)d).mergeController.OnGroupLinesChanged();

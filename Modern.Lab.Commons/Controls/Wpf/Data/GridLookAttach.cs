@@ -27,6 +27,28 @@ namespace Modern.Lab.Controls.Wpf.Data
                 typeof(GridLookAttach),
                 new PropertyMetadata(new Thickness(0d)));
 
+        /// <summary>
+        /// 칸 왼쪽 세로선을 본문에서 잠시 긋지 않는지(2026-12-06) — 목록 모양에서 칸을 고정하고 가로로 밀었을 때, 고정 구간 끝 선이 대신하는
+        /// 자리(그 선에서 한 장치 픽셀 안)에 왼쪽 세로선이 걸린 칸에 그리드가 켠다. 셀 템플릿과 병합 스팬이 읽고 머리글은 읽지 않는다.
+        /// 그리드 안에서만 쓰는 값이라 공개하지 않는다(바인딩 경로는 등록한 이름으로 찾는다).
+        /// </summary>
+        internal static readonly DependencyProperty LeftLineHiddenProperty =
+            DependencyProperty.RegisterAttached(
+                "LeftLineHidden",
+                typeof(bool),
+                typeof(GridLookAttach),
+                new PropertyMetadata(false));
+
+        internal static bool GetLeftLineHidden(DependencyObject element)
+        {
+            return (bool)element.GetValue(LeftLineHiddenProperty);
+        }
+
+        internal static void SetLeftLineHidden(DependencyObject element, bool value)
+        {
+            element.SetValue(LeftLineHiddenProperty, value);
+        }
+
         public static Thickness GetContentInset(DependencyObject element)
         {
             return (Thickness)element.GetValue(ContentInsetProperty);

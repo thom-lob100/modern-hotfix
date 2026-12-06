@@ -95,9 +95,13 @@ namespace Modern.Lab.Controls.Wpf.Data
             double pixelsPerDip = VisualTreeHelper.GetDpi(owner).PixelsPerDip;
             Typeface headerTypeface = new Typeface(owner.FontFamily, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
             Typeface bodyTypeface = new Typeface(owner.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-            double headerFontSize = (double)owner.FindResource("Font.Size.Label");
+            // 목록 모양(GridLook.List)은 머리글 · 본문 글자가 목록 글자 크기다 — 기본 크기로 재면 긴 값이 잘린다(2026-12-06).
+            // 좌우 여백은 목록 쪽이 더 좁아(Pad.List) 기본 여백으로 잡은 예약이 남는 쪽이다.
+            ModernDataGridControl gridControl = owner as ModernDataGridControl;
+            bool list = gridControl != null && gridControl.Look == GridLook.List;
+            double headerFontSize = (double)owner.FindResource(list ? "Font.Size.List" : "Font.Size.Label");
             double headerTopFontSize = (double)owner.FindResource("Font.Size.SubLabel");
-            double bodyFontSize = (double)owner.FindResource("Font.Size.Body");
+            double bodyFontSize = (double)owner.FindResource(list ? "Font.Size.List" : "Font.Size.Body");
 
             // 헤더 크롬 예약을 글리프 실측으로 만든다 — 아이콘 폰트/크기 토큰이
             // 바뀌어도 따라오고, 상수로 넉넉히 잡아 컬럼이 넓어지는 일도 없다.

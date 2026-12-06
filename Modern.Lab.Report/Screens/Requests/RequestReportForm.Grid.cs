@@ -1,12 +1,15 @@
 using System.Windows.Forms;
+using Modern.Lab.Controls.Wpf.Data;
 using Modern.Lab.Hosting.Reporting;
 using Modern.Lab.Hosting.Schema;
+using Modern.Lab.WinForms.Controls.Data;
 
 namespace Modern.Lab.Report
 {
     public partial class RequestReportForm
     {
-        // 리포트 정의 — 리포트가 적는 것은 제목 · 행 키 · 조건 · 리포트 엔티티 · 병합 키 · 분할 레일 · 작업 · 판정 · 요약뿐이다.
+        // 리포트 정의 — 리포트가 적는 것은 제목 · 행 키 · 조건 · 리포트 엔티티 · 병합 키 · 분할 레일 · 작업 · 판정 · 칸 세로선뿐이다.
+        // 표는 Request Flow 와 같은 목록 모양이고 위에는 Request Flow 의 단계 카드가 선다(2026-12-06 — 폼 생성자와 OnRowsShown).
         // 칸 순서 · 캡션 · 묶음은 리포트 엔티티 한 장(RequestReportEntity, Hosting Schema/Entities)이 정한다 — 칸을 더하거나 빼거나
         // 묶음을 바꾸려면 그 엔티티의 선언 줄을 고친다(묶음은 첫 칸의 .Band("…") 표시). 엔티티에 없는 응답 칸은 그리드에 보이지 않는다.
         // 묶음이 곧 단계다 — 한 줄이 왼쪽에서 오른쪽으로 읽히고, 값이 없는 칸은 비어 있다. 화면이 단계를 추리지 않는다.
@@ -67,11 +70,25 @@ namespace Modern.Lab.Report
             // 판정 — FAIL 은 빨간 알약이고 상태바의 FAIL 행 수에 들어간다. 그 밖의 값은 글자다.
             report.Judge(Schemas.Wafer.JudgeRslt.Fail.Value, row.PrepJudgeRslt, row.FibJudgeRslt, row.TemAnalysisRslt);
 
-            // 고른 행의 요약 — 인디케이터 띠 왼쪽, 의뢰번호 · 서브번호 아래에 세 줄로 보인다.
-            // Lot / Wafer · Sample / FOUP → Target FOUP.
-            report.Summary(row.LotId);
-            report.Summary(row.WfId, row.SampleNm);
-            report.SummaryFlow("FOUP", row.DurableId, row.ExchangeTgtDurableId);
+            // 위 인디케이터 띠는 두지 않는다(2026-12-06) — 그 자리에 Request Flow 의 단계 카드가 선다. 띠와 함께 고른 줄 요약 · 경과 시간 ·
+            // 묶음 칩도 없다. 상태바의 Requests · FAIL 수는 그대로다.
+            report.ShowIndicator = false;
+
+            // 칸마다 왼쪽에 옅은 세로선을 긋는다. 화면과 엑셀은 같은 칸 정의를 쓴다(엑셀에는 선이 없다).
+            report.Columns(ColumnLines);
+        }
+
+        // 칸 세로선 — 맨 왼쪽 칸(W C L)만 빼고 모든 칸의 왼쪽에 선다. 합쳐진 칸과 묶음 경계(Request │ Logistics │ Process)도 같은 선이다.
+        private static GridColumns ColumnLines(GridColumns all)
+        {
+            ModernDataGridColumn[] columns = all.ToArray();
+
+            for (int index = 1; index < columns.Length; index++)
+            {
+                columns[index].LeftLine = true;
+            }
+
+            return all;
         }
     }
 }
