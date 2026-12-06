@@ -26,6 +26,9 @@ namespace Modern.Lab.Samples
 
         private readonly string initialDurableTyp;
         private readonly string initialSourceId;
+        private readonly string initialTargetId = string.Empty;
+        private readonly string jobLotId = string.Empty;
+        private readonly string jobDescription = string.Empty;
         private readonly CarrierEditEntryMode entryMode;
 
         private const string channelCarriers = "carriers";
@@ -59,6 +62,15 @@ namespace Modern.Lab.Samples
         {
         }
 
+        public CarrierEditForm(
+                string durableTyp, string sourceId, string targetId, string lotId, string defaultDescription)
+                : this(durableTyp, sourceId, CarrierEditEntryMode.JobPrep)
+        {
+            this.initialTargetId = (targetId ?? string.Empty).Trim();
+            this.jobLotId = (lotId ?? string.Empty).Trim();
+            this.jobDescription = defaultDescription ?? string.Empty;
+        }
+
         public CarrierEditForm(string initialDurableTyp, string initialSourceId, CarrierEditEntryMode entryMode)
         {
             this.initialDurableTyp = (initialDurableTyp ?? string.Empty).Trim();
@@ -78,11 +90,16 @@ namespace Modern.Lab.Samples
 
             this.cboType.Enabled = !this.SourceLocked;
             this.cboSource.Enabled = !this.SourceLocked;
-            this.cboTarget.Enabled = !this.IsAlign;
+            this.cboTarget.Enabled = !this.IsAlign && !this.IsJobPrep;
 
             if (this.IsAlign)
             {
                 this.ApplyAlignChrome();
+            }
+
+            if (this.IsJobPrep)
+            {
+                this.Text = "Job Prep";
             }
 
             this.InitializeModernForm(this.midPanel, false);
@@ -106,9 +123,14 @@ namespace Modern.Lab.Samples
             get { return this.entryMode == CarrierEditEntryMode.DurableAlign; }
         }
 
+        private bool IsJobPrep
+        {
+            get { return this.entryMode == CarrierEditEntryMode.JobPrep; }
+        }
+
         private bool ManualStaging
         {
-            get { return !this.IsAlign; }
+            get { return !this.IsAlign && !this.IsJobPrep; }
         }
 
         private string SourceRole
@@ -126,6 +148,8 @@ namespace Modern.Lab.Samples
         internal bool DurableChanged { get; private set; }
 
         internal string SuccessText { get; private set; }
+
+        internal RequestParameters JobPlan { get; private set; }
 
         private void OnFormLoad(object sender, EventArgs e)
         {
@@ -165,7 +189,7 @@ namespace Modern.Lab.Samples
             string sourceId = this.SelectedDurableTyp() == this.initialDurableTyp
                     ? this.initialSourceId
                     : string.Empty;
-            this.ReloadCarrierLists(sourceId, null);
+            this.ReloadCarrierLists(sourceId, this.IsJobPrep ? this.initialTargetId : null);
         }
 
         private string SelectedDurableTyp()
@@ -267,7 +291,7 @@ namespace Modern.Lab.Samples
         {
             this.ReloadCarrierLists(
                     this.SourceLocked ? this.initialSourceId : this.cboSource.SelectedValue as string,
-                    this.cboTarget.SelectedValue as string);
+                    this.IsJobPrep ? this.initialTargetId : this.cboTarget.SelectedValue as string);
         }
 
         private void ReloadCarrierLists(string keepSourceId, string keepTargetId)
@@ -447,7 +471,8 @@ namespace Modern.Lab.Samples
                         ModernMessageKind.Warning,
                         "Carrier Edit",
                         "Durable Id " + this.initialSourceId
-                                + " is no longer available. Refresh Durable Management and try again.");
+                                + " is no longer available. Refresh "
+                                + (this.IsJobPrep ? "the job screen" : "Durable Management") + " and try again.");
                 this.Close();
                 return;
             }
@@ -476,6 +501,19 @@ namespace Modern.Lab.Samples
                 }
 
                 return same;
+            }
+
+            if (this.IsJobPrep)
+            {
+                DataTable goal = carriers.Clone();
+                DataRow planned = this.FindDurable(carriers, this.initialTargetId);
+
+                if (planned != null && this.initialTargetId.Length > 0)
+                {
+                    goal.ImportRow(planned);
+                }
+
+                return goal;
             }
 
             DataTable targets = CarrierEditPresenter.BuildTargetCandidates(carriers, sourceId);
@@ -529,6 +567,7 @@ namespace Modern.Lab.Samples
             }
 
             this.RebuildAlignStaging();
+            this.RebuildJobPrepStaging();
         }
 
         private void LoadSourceMap()
@@ -595,6 +634,13 @@ namespace Modern.Lab.Samples
             this.ClearTargetMapState();
             this.ApplyTargetArrange(durableTyp);
             this.BeginTargetMapContractLoad(durableTyp, carrierId);
+
+            if (this.IsJobPrep && SelectedCarrier(this.cboTarget) == null)
+            {
+                this.UpdateActionStates();
+                this.OnMapSettled(false, true);
+                return;
+            }
 
             LoadOutcome<DataTable> outcome = await this.FetchAsync(
                     channelTargetMap,
@@ -704,7 +750,13 @@ namespace Modern.Lab.Samples
             bool anyStaged = this.stagedKeys.Count > 0;
             bool hasStagedWafers = this.stagedWafers != null && this.stagedWafers.Rows.Count > 0;
             int stagedCount = hasStagedWafers ? this.stagedWafers.Rows.Count : 0;
-            string moveReason = this.CarrierActionReason(CarrierEditPresenter.ActionMove);
+            string moveReason = this.JobPrepBlockReason();
+
+            if (moveReason.Length == 0)
+            {
+                moveReason = this.CarrierActionReason(CarrierEditPresenter.ActionMove);
+            }
+
             bool moveAllowed = moveReason.Length == 0;
 
             bool selRight = this.ManualStaging && selectedUnstaged;
@@ -743,6 +795,11 @@ namespace Modern.Lab.Samples
             {
                 this.lblActionStatus.Text = this.CountSlotChanges().ToString("N0")
                         + " wafers change slots · Drag onto an empty slot to move, onto a wafer to swap.";
+            }
+            else if (this.IsJobPrep)
+            {
+                this.lblActionStatus.Text = stagedCount.ToString("N0") + " planned for lot " + this.jobLotId
+                        + " · Drag a preview onto an empty position to move it, onto another preview to swap.";
             }
             else if (selectedTargetPreview)
             {
@@ -788,6 +845,11 @@ namespace Modern.Lab.Samples
         {
             get
             {
+                if (this.IsJobPrep)
+                {
+                    return "Job Prep";
+                }
+
                 return this.IsAlign ? "Align" : "Move";
             }
         }
@@ -1481,6 +1543,74 @@ namespace Modern.Lab.Samples
             this.RenderSelections();
         }
 
+        private void RebuildJobPrepStaging()
+        {
+            if (!this.IsJobPrep)
+            {
+                return;
+            }
+
+            List<string> proposed = this.sourceData == null || this.targetData == null || this.TargetId().Length == 0
+                    ? new List<string>()
+                    : this.CollectLotSourceKeys(this.jobLotId);
+
+            if (SameKeys(this.stagedKeys, proposed))
+            {
+                return;
+            }
+
+            this.stageCapacityReason = string.Empty;
+            this.stagedKeys.Clear();
+            this.stagedKeys.AddRange(proposed);
+            this.placedTargetKeyBySourceKey.Clear();
+            this.selectedSourceKeys.Clear();
+            this.selectedTargetPreviewKeys.Clear();
+            this.RebuildStagedPreview();
+            this.RenderSelections();
+        }
+
+        private List<string> CollectLotSourceKeys(string lotId)
+        {
+            List<string> keys = new List<string>();
+
+            if (this.sourceData == null || string.IsNullOrEmpty(lotId))
+            {
+                return keys;
+            }
+
+            foreach (DataRow row in this.sourceData.Rows)
+            {
+                if (!IsMovableRow(row)
+                        || !string.Equals(Schemas.DurableWafer.LotId.Text(row), lotId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                string key = SourceKey(row);
+
+                if (!keys.Contains(key))
+                {
+                    keys.Add(key);
+                }
+            }
+
+            return keys;
+        }
+
+        private string JobPrepBlockReason()
+        {
+            if (!this.IsJobPrep || this.carrierListLoading || this.cboSource.DataSource == null)
+            {
+                return string.Empty;
+            }
+
+            return JobPrepReason(
+                    SelectedCarrier(this.cboTarget), this.initialTargetId, this.CurrentFacId,
+                    this.jobLotId, this.sourceData);
+        }
+
+        private const string JobPrepNote = "Positions are reserved only. Nothing moves yet.";
+
         private List<string> CollectMovableSourceKeys()
         {
             List<string> keys = new List<string>();
@@ -1897,6 +2027,14 @@ namespace Modern.Lab.Samples
 
         private void OnMoveClick(object sender, EventArgs e)
         {
+            string jobReason = this.JobPrepBlockReason();
+
+            if (jobReason.Length > 0)
+            {
+                this.ShowWarningMessage(jobReason);
+                return;
+            }
+
             if (!this.EnsureCarrierAction(CarrierEditPresenter.ActionMove))
             {
                 return;
@@ -1937,6 +2075,14 @@ namespace Modern.Lab.Samples
                 return;
             }
 
+            if (this.IsJobPrep)
+            {
+                this.JobPlan = CarrierEditPresenter.PlanParameters(plan, this.Description());
+                this.DialogResult = DialogResult.OK;
+                this.Close();
+                return;
+            }
+
             this.stagedWafers = null;
             this.MoveBetween(source, target, wafers, plan, "Nothing to move.");
         }
@@ -1952,8 +2098,11 @@ namespace Modern.Lab.Samples
 
         protected virtual bool ConfirmMovePlan(string verb, DataTable plan, DataRow source, DataRow target)
         {
-            using (CarrierMoveDialogForm dialog = new CarrierMoveDialogForm(
-                    verb, this.SelectedDurableTyp(), source, target, plan))
+            using (CarrierMoveDialogForm dialog = this.IsJobPrep
+                    ? new CarrierMoveDialogForm(
+                            verb, this.SelectedDurableTyp(), source, target, plan,
+                            this.jobDescription, JobPrepNote)
+                    : new CarrierMoveDialogForm(verb, this.SelectedDurableTyp(), source, target, plan))
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK)
                 {
@@ -2163,6 +2312,16 @@ namespace Modern.Lab.Samples
             if (source != null && this.IsAlign)
             {
                 selected.ImportRow(source);
+            }
+            else if (source != null && this.IsJobPrep)
+            {
+                selected.ImportRow(source);
+                DataRow planned = this.FindDurable(received, this.initialTargetId);
+
+                if (planned != null && !object.ReferenceEquals(planned, source))
+                {
+                    selected.ImportRow(planned);
+                }
             }
             else if (source != null)
             {
