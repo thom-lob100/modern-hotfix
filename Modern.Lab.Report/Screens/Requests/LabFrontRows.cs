@@ -86,6 +86,7 @@ namespace Modern.Lab.Report
             DataTable list = new DataTable("LabFrontList");
             list.Locale = CultureInfo.InvariantCulture;
             list.Columns.Add(entity.ReqSerialNo.Name, typeof(string));
+            list.Columns.Add(entity.LotId.Name, typeof(string));
 
             foreach (string name in new[]
             {
@@ -235,6 +236,7 @@ namespace Modern.Lab.Report
             string round = LatestRound(flow.Rows);
 
             row[entity.ReqSerialNo.Name] = flow.SerialNo;
+            row[entity.LotId.Name] = lotId;
             row[SerialToneColumn] = flow.Scrapped ? GridTones.Skip : GridTones.Strong;
             row[SerialTagColumn] = added ? RequestFlowRows.AddedText : string.Empty;
             row[LotColumn] = lotId.Length > 0 ? lotId : RequestFlowRows.SkippedMark;
