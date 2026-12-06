@@ -30,6 +30,7 @@ namespace Modern.Lab.Report
             this.ReportGrid.AutoFitColumns = false;
             this.ReportGrid.Look = GridLook.List;
             this.ReportGrid.ShowStatusBar = false;
+            this.ReportGrid.RowDoubleClick += this.OnRowDoubleClick;
             this.header = new LabFrontHeader();
             this.ShowHeader(this.header, LabFrontHeader.PanelHeight);
             this.footer = new LabFrontFooter();
@@ -72,6 +73,18 @@ namespace Modern.Lab.Report
             this.header.Show(RequestFlowKpi.Of(counted, this.asOf), totals);
             this.footer.Show(totals);
             this.updated.Text = "Updated " + RequestFlowRows.TimeText(this.asOf);
+        }
+
+        private void OnRowDoubleClick(object sender, EventArgs e)
+        {
+            DataRowView selected = this.ReportGrid.SelectedItem as DataRowView;
+
+            if (selected == null || this.ReportData == null)
+            {
+                return;
+            }
+
+            LabFrontDetailDialogForm.ShowFor(this, this.ReportData, RequestFlowRows.SerialKey(selected.Row), this.asOf);
         }
     }
 }
