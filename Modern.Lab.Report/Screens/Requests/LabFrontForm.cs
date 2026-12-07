@@ -59,26 +59,6 @@ namespace Modern.Lab.Report
         protected override void PrepareRows(DataTable rows)
         {
             this.asOf = DateTime.Now;
-            this.NoteUnreadTimes(rows);
-        }
-
-        private void NoteUnreadTimes(DataTable rows)
-        {
-            string unread = rows == null ? string.Empty : RequestFlowRows.UnreadTimes(RequestFlowRows.LiveRows(rows.Rows));
-
-            if (unread.Length == 0 || !this.IsHandleCreated)
-            {
-                return;
-            }
-
-            this.BeginInvoke(new MethodInvoker(delegate
-            {
-                if (!this.IsDisposed && !this.Disposing && object.ReferenceEquals(this.ReportData, rows))
-                {
-                    this.ShowErrorMessage(
-                            this.QueryFailedCaption, RequestFlowRows.UnreadTimesWhy, RequestFlowRows.UnreadTimesNext, unread);
-                }
-            }));
         }
 
         protected override DataTable ListRows(DataTable received)

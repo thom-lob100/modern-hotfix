@@ -516,12 +516,7 @@ namespace Modern.Lab.Hosting.Reporting
                 column = step.Job.Phases[phase].Name;
             }
 
-            if (!row.Table.Columns.Contains(column))
-            {
-                return null;
-            }
-
-            return ReportTime.Read(row, column);
+            return TimeOf(row, column);
         }
 
         // 걸린 시간 글자 — 일 · 시간 · 분 중 0 이 아닌 큰 단위부터 parts 개(`2d 23h` · `15h` · `40m`). 1분이 안 되면 `0m`.
@@ -757,21 +752,31 @@ namespace Modern.Lab.Hosting.Reporting
             return TableHelper.CellText(row, column).Trim();
         }
 
-        // 그 칸의 일시 글자 — 값이 날짜 형식(DateTime)이면 그 값에 바로 서식을 입힌다(글자로 바꿨다 다시 읽으면 PC 문화권에 따라
-        // `오전 8:30` · 불기 연도가 섞여 읽히지 않거나 다른 해가 된다). 글자면 일시로 읽히는 것만 서식을 입히고, 읽히지 않으면 받은 글자 그대로다.
-        // 글자를 읽는 모양은 ReportTime 한 곳이 정한다(2026-12-07).
-        private static string TimeTextOf(DataRow row, string column, string format)
+        // 그 칸의 일시 — 값이 날짜 형식(DateTime)이면 그 값이고, 글자면 공통 그리드가 표시 서식을 입힐 때와 같은 읽기(PC 문화권)로 읽는다.
+        // 칸이 없거나 비었거나 읽히지 않으면 없음이다.
+        private static DateTime? TimeOf(DataRow row, string column)
         {
             if (row == null || string.IsNullOrEmpty(column) || !row.Table.Columns.Contains(column))
             {
-                return string.Empty;
+                return null;
             }
 
-            DateTime time;
+            if (row[column] is DateTime)
+            {
+                return (DateTime)row[column];
+            }
 
-            return ReportTime.TryRead(row[column], out time)
-                    ? time.ToString(format, CultureInfo.InvariantCulture)
-                    : CellOf(row, column);
+            DateTime parsed;
+
+            return DateTime.TryParse(CellOf(row, column), CultureInfo.CurrentCulture, DateTimeStyles.None, out parsed) ? parsed : (DateTime?)null;
+        }
+
+        // 그 칸의 일시 글자 — 일시로 읽히면 서식을 입히고, 읽히지 않으면 받은 글자 그대로다.
+        private static string TimeTextOf(DataRow row, string column, string format)
+        {
+            DateTime? time = TimeOf(row, column);
+
+            return time.HasValue ? time.Value.ToString(format, CultureInfo.InvariantCulture) : CellOf(row, column);
         }
 
         // 엔티티 칸의 캡션 — 캡션 사전(이름 풀이)에 엔티티 선언을 덮어쓴 것.

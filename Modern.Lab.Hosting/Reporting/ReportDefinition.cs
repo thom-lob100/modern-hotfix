@@ -453,31 +453,6 @@ namespace Modern.Lab.Hosting.Reporting
             string[] order = Order(bands);
             GridColumns columns = GridColumns.Of(table ?? EmptyTable(order)).Only(order);
 
-            // 리포트의 글자와 머리글은 가운데 정렬이다 — 이름 관례 · 캡션 사전의 왼쪽 정렬만 가운데로 돌리고(머리글의 위 · 아래
-            // 작은 글씨 줄도 같다), 이름 관례의 오른쪽 정렬(수량)과 엔티티가 적은 정렬은 그대로 둔다(엔티티 선언은 바로 아래에서 덮어쓴다).
-            foreach (ModernDataGridColumn column in columns.ToArray())
-            {
-                if (column.TextAlignment == GridTextAlignment.Left)
-                {
-                    column.TextAlignment = GridTextAlignment.Center;
-                }
-
-                if (column.HeaderAlignment == GridTextAlignment.Left)
-                {
-                    column.HeaderAlignment = GridTextAlignment.Center;
-                }
-
-                if (column.TopLabelAlignment == GridTextAlignment.Left)
-                {
-                    column.TopLabelAlignment = GridTextAlignment.Center;
-                }
-
-                if (column.BottomLabelAlignment == GridTextAlignment.Left)
-                {
-                    column.BottomLabelAlignment = GridTextAlignment.Center;
-                }
-            }
-
             foreach (EntityDefinition entity in this.bandEntities)
             {
                 ApplyFieldSettings(columns, entity);

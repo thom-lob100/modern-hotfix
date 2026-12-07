@@ -6,7 +6,6 @@ using System.Globalization;
 using Modern.Lab.Controls.Wpf.Common;
 using Modern.Lab.Controls.Wpf.Data;
 using Modern.Lab.Controls.Wpf.Display;
-using Modern.Lab.Hosting.Reporting;
 using Modern.Lab.Hosting.Schema;
 using Modern.Lab.Theming;
 using Modern.Lab.WinForms.Controls.Data;
@@ -17,8 +16,6 @@ namespace Modern.Lab.Report
     {
         internal const int OverHours = 72;
         internal const string TimeFormat = "MM-dd HH:mm";
-        internal const string UnreadTimesWhy = "Some time values in the response could not be read, so times and durations are missing.";
-        internal const string UnreadTimesNext = "Copy the details and send them to support.";
         internal const string ToneSuffix = "_TONE";
         internal const string SerialColumn = "FLOW_SERIAL";
         internal const string SerialToneColumn = "FLOW_SERIAL_TONE";
@@ -523,34 +520,19 @@ namespace Modern.Lab.Report
 
         internal static DateTime? TimeOf(DataRow row, Field field)
         {
-            return ReportTime.Read(row, field.Name);
-        }
-
-        internal static string UnreadTimes(IList<DataRow> rows)
-        {
-            List<Field> fields = new List<Field>(Dates());
-
-            foreach (Field[] job in Jobs())
+            if (row == null || !row.Table.Columns.Contains(field.Name))
             {
-                fields.AddRange(job);
+                return null;
             }
 
-            fields.Add(Schemas.RequestReport.ScrapTm);
-            List<string> unread = new List<string>();
-
-            foreach (Field field in fields)
+            if (row[field.Name] is DateTime)
             {
-                foreach (DataRow row in rows)
-                {
-                    if (ReportTime.IsUnread(row, field.Name))
-                    {
-                        unread.Add(field.Name + " = " + field.Text(row));
-                        break;
-                    }
-                }
+                return (DateTime)row[field.Name];
             }
 
-            return string.Join(Environment.NewLine, unread.ToArray());
+            DateTime parsed;
+
+            return DateTime.TryParse(field.Text(row), CultureInfo.CurrentCulture, DateTimeStyles.None, out parsed) ? parsed : (DateTime?)null;
         }
 
         internal static string TimeText(DateTime? time)
@@ -763,19 +745,6 @@ namespace Modern.Lab.Report
             }
         }
 
-        internal static bool HasPrepWork(DataRow row)
-        {
-            foreach (Field time in Jobs()[1])
-            {
-                if (TimeOf(row, time).HasValue)
-                {
-                    return true;
-                }
-            }
-
-            return HasStepData(row, 1);
-        }
-
         internal static bool HasStepData(DataRow row, int job)
         {
             Field judge = job == 0 ? null : Judges()[job - 1];
@@ -881,14 +850,6 @@ namespace Modern.Lab.Report
             }
 
             return string.Empty;
-        }
-
-        internal static DataRow StepRow(List<DataRow> rows, int job)
-        {
-            Field judge = job == 0 ? null : Judges()[job - 1];
-            DataRow found = judge == null ? null : rows.Find(delegate (DataRow row) { return IsFail(row, judge); });
-            found = found ?? rows.Find(delegate (DataRow row) { return HasStepData(row, job); });
-            return found ?? rows.Find(delegate (DataRow row) { return TimeOf(row, Jobs()[job][1]).HasValue; });
         }
 
         private static string ChipScope(DataRow row)
