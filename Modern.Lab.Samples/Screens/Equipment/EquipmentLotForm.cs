@@ -2591,8 +2591,6 @@ namespace Modern.Lab.Samples
             options.ExecutionTarget = new JobExecutionTarget(options.Target, this.SelectedEqpGrpId(), this.DecisionJobSeq());
             options.Source = EquipmentLotPresenter.JobTargetSummary(options.ExecutionTarget);
 
-            options.LockWafers = (key == EquipmentLotPresenter.ActionJobStart || key == EquipmentLotPresenter.ActionJobEnd)
-                    && JobPrepPlansSlots(JobPrepGroupId(options.ExecutionTarget));
             options.SourceFields = JobSummaryFields();
             options.DefaultDescription = DefaultDescriptions.ForJob(key);
 

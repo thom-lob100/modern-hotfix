@@ -53,29 +53,9 @@ namespace Modern.Lab.Samples
             get { return this.options != null && this.options.SelectWafers; }
         }
 
-        private bool LockWafers
+        private bool ViewOnly
         {
-            get { return this.SelectWafers && this.options.LockWafers; }
-        }
-
-        private const string LockedListLoading = "Whole lot — loading the list…";
-
-        private const string LockedListFailed = "Whole lot — the list could not be loaded. You can continue.";
-
-        private const string LockedListEmpty = "Whole lot — nothing is listed for this lot.";
-
-        private const string LockedListNext = "You can continue for the whole lot.";
-
-        protected override string FailureNextStep(Exception failure, bool afterAction)
-        {
-            string next = base.FailureNextStep(failure, afterAction);
-
-            if (!this.LockWafers || afterAction)
-            {
-                return next;
-            }
-
-            return next == this.SupportNextText ? LockedListNext + " " + next : LockedListNext;
+            get { return this.SelectWafers && this.options.CheckJobTargets; }
         }
 
         protected override void OnLoad(EventArgs e)
@@ -143,9 +123,7 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            bool locked = this.LockWafers;
-
-            if (locked)
+            if (this.ViewOnly)
             {
                 this.railWafers.CheckOnClick = false;
                 this.railWafers.RunningText = string.Empty;
@@ -153,7 +131,7 @@ namespace Modern.Lab.Samples
                 this.gapAll.Visible = false;
             }
 
-            this.lblScope.Text = locked ? LockedListLoading : "Loading the list…";
+            this.lblScope.Text = "Loading the list…";
             this.RefreshSelection();
             DataRow source = this.options.Source;
             LoadOutcome<DataTable> outcome = await this.FetchAsync(waferChannel, () => this.GetWafers(source));
@@ -165,7 +143,7 @@ namespace Modern.Lab.Samples
 
             if (outcome.Failure != null)
             {
-                this.lblScope.Text = locked ? LockedListFailed : "The list could not be loaded. Close and try again.";
+                this.lblScope.Text = "The list could not be loaded. Close and try again.";
                 this.railWafers.EmptyText = this.lblScope.Text;
                 return;
             }
@@ -183,7 +161,7 @@ namespace Modern.Lab.Samples
 
         private int MinimumClientHeight()
         {
-            int allBox = this.LockWafers ? 0 : this.chkAll.Height + this.gapAll.Height;
+            int allBox = this.ViewOnly ? 0 : this.chkAll.Height + this.gapAll.Height;
             int oneListRow = this.SelectWafers
                     ? this.waferCard.Padding.Vertical + allBox + ScreenDpi.Scale(this, listRowHeight)
                     : 0;
@@ -230,14 +208,14 @@ namespace Modern.Lab.Samples
             {
                 this.railWafers.EmptyText = "Nothing is listed for this lot.";
                 this.railWafers.SetEntries(null);
-                this.lblScope.Text = this.LockWafers ? LockedListEmpty : "Nothing is listed for this lot.";
+                this.lblScope.Text = "Nothing is listed for this lot.";
                 this.RefreshSelection();
                 return;
             }
 
             if (wafers == null || !wafers.Columns.Contains(Schemas.Wafer.WfId.Name))
             {
-                this.lblScope.Text = this.LockWafers ? LockedListFailed : "The list could not be read. Close and try again.";
+                this.lblScope.Text = "The list could not be read. Close and try again.";
                 this.railWafers.EmptyText = this.lblScope.Text;
                 this.railWafers.SetEntries(null);
                 this.RefreshSelection();
@@ -247,9 +225,8 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            bool locked = this.LockWafers;
-            HashSet<string> targets = this.options.CheckJobTargets && !locked ? JobTargetIds(wafers) : null;
-            this.targetsUnconfirmed = targets != null && targets.Count == 0;
+            HashSet<string> targets = this.options.CheckJobTargets ? JobTargetIds(wafers) : PrepTargetIds(wafers);
+            this.targetsUnconfirmed = this.options.CheckJobTargets && targets.Count == 0;
             bool lamella = IsLamella(lot, wafers);
 
             foreach (DataRow row in wafers.Rows)
@@ -262,9 +239,9 @@ namespace Modern.Lab.Samples
                 WaferRailEntry entry = WaferEntry(row, lamella);
                 entry.Checked = targets == null || targets.Contains(Schemas.Wafer.WfId.Text(row));
 
-                if (locked)
+                if (this.ViewOnly && !this.targetsUnconfirmed)
                 {
-                    entry.State = WaferRailState.Target;
+                    entry.State = entry.Checked ? WaferRailState.Target : WaferRailState.Excluded;
                 }
 
                 this.waferEntries.Add(entry);
@@ -281,14 +258,9 @@ namespace Modern.Lab.Samples
         {
             HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
 
-            if (!wafers.Columns.Contains(Schemas.Wafer.JobTgtYn.Name))
-            {
-                return ids;
-            }
-
             foreach (DataRow row in wafers.Rows)
             {
-                if (row.RowState == DataRowState.Deleted || !Schemas.Wafer.JobTgtYn.Is(row, Schemas.Wafer.JobTgtYn.Y))
+                if (row.RowState == DataRowState.Deleted || !Schemas.Wafer.InJob(row))
                 {
                     continue;
                 }
@@ -302,6 +274,30 @@ namespace Modern.Lab.Samples
             }
 
             return ids;
+        }
+
+        private static HashSet<string> PrepTargetIds(DataTable wafers)
+        {
+            HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
+            bool marked = false;
+
+            foreach (DataRow row in wafers.Rows)
+            {
+                if (row.RowState == DataRowState.Deleted || !Schemas.Wafer.JobTgtYn.Is(row, Schemas.Wafer.JobTgtYn.Y))
+                {
+                    continue;
+                }
+
+                marked = true;
+                string id = Schemas.Wafer.WfId.Text(row);
+
+                if (id.Length > 0)
+                {
+                    ids.Add(id);
+                }
+            }
+
+            return marked ? ids : null;
         }
 
         private List<string> CheckedWfIds(out int total)
@@ -344,11 +340,10 @@ namespace Modern.Lab.Samples
 
             int total;
             List<string> ids = this.CheckedWfIds(out total);
-            bool locked = this.LockWafers;
 
             if (this.ready)
             {
-                this.lblScope.Text = this.ScopeText(locked ? total : ids.Count, total);
+                this.lblScope.Text = this.ScopeText(ids.Count, total);
             }
 
             bool usable = this.ready && !this.closed && total > 0;
@@ -356,15 +351,15 @@ namespace Modern.Lab.Samples
 
             try
             {
-                this.chkAll.Enabled = usable && !locked;
-                this.chkAll.Checked = usable && (locked || this.CheckedRowCount() == total);
+                this.chkAll.Enabled = usable && !this.ViewOnly;
+                this.chkAll.Checked = usable && this.CheckedRowCount() == total;
             }
             finally
             {
                 this.syncingAll = false;
             }
 
-            this.btnOk.Enabled = locked ? !this.closed : usable && ids.Count > 0;
+            this.btnOk.Enabled = usable && ids.Count > 0;
         }
 
         private string ScopeText(int selected, int total)
@@ -379,12 +374,12 @@ namespace Modern.Lab.Samples
                 return "Partial — " + selected + " of " + total + " selected";
             }
 
-            return this.targetsUnconfirmed ? "Check the targets to run — they could not be confirmed." : "Nothing selected";
+            return this.targetsUnconfirmed ? "The job targets could not be confirmed. Close and try again." : "Nothing selected";
         }
 
         private void OnAllCheckedChanged(object sender, EventArgs e)
         {
-            if (this.syncingAll || !this.ready || this.closed || this.LockWafers)
+            if (this.syncingAll || !this.ready || this.closed || this.ViewOnly)
             {
                 return;
             }
@@ -430,7 +425,7 @@ namespace Modern.Lab.Samples
             {
                 int total;
                 List<string> ids = this.CheckedWfIds(out total);
-                this.WfIds = this.LockWafers || ids.Count == total ? string.Empty : string.Join(",", ids.ToArray());
+                this.WfIds = ids.Count == total ? string.Empty : string.Join(",", ids.ToArray());
             }
 
             this.Description = SingleLine(this.txtRemark.Text).Trim();

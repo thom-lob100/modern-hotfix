@@ -27,8 +27,6 @@ namespace Modern.Lab.Samples
 
         public bool CheckJobTargets { get; set; }
 
-        public bool LockWafers { get; set; }
-
         public string WfIds { get; set; }
 
         public Modern.Lab.Hosting.Messaging.RequestParameters SlotPlan { get; set; }

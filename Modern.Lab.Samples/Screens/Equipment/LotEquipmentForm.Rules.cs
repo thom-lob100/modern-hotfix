@@ -154,7 +154,7 @@ namespace Modern.Lab.Samples
         // Job Prep 에서 도착 자리를 정하는 장비 그룹(2026-12-06 사용자 — Foup Exchange 방식). 이 그룹의 Job Prep 은 웨이퍼 체크 확인 창 대신
         // 캐리어 에디터를 열어 결정 Lot 의 내용물 전부를 목표 Durable 의 빈 자리에 놓고, 그 자리 계획을 작업준비 전문에 싣는다
         // (전문은 평소 Job Prep 과 같은 .Server.cs 의 JobPrep 이다 — 자리 목록 키가 WfIds 뒤에 붙는다). 아래는 홈 그룹 이름이다 — 회사 그룹 이름으로 바꾼다.
-        // 이 그룹의 작업은 항상 Lot 전체다(2026-12-07 사용자) — Job Start · Job End 확인 창은 웨이퍼 목록을 보이되 체크를 바꿀 수 없고 Lot 전체로 나간다.
+        // 이 그룹의 작업은 항상 Lot 전체다(2026-12-07 사용자). Job Start · Job End 는 어느 그룹이든 Job Prep 때 정해진 대상 그대로 나가므로 여기서 따로 가르지 않는다.
         // 그룹 판정을 .Server.cs 가 아니라 여기에 둔 것은 전문 파일에 새 분기를 두지 않기 위해서다(docs/server-file-rules.md 「분기」).
         internal static bool JobPrepPlansSlots(string eqpGrpId)
         {
