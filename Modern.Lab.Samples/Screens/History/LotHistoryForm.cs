@@ -33,8 +33,7 @@ namespace Modern.Lab.Samples
         private string waferHistoryOwner;
 
         private string pendingLot = string.Empty;
-        private string missingLot = string.Empty;
-        private Form noticeWindow;
+        private readonly LinkedLotNotice lotNotice;
 
         private static string DurationColor
         {
@@ -44,6 +43,7 @@ namespace Modern.Lab.Samples
         public LotHistoryForm()
         {
             this.InitializeComponent();
+            this.lotNotice = new LinkedLotNotice(this, this.ShowWarningMessage);
             SearchBandLayout.Attach(this.searchCard,
                     new SearchBandLayout.Field[]
                     {
@@ -105,24 +105,6 @@ namespace Modern.Lab.Samples
             this.SearchLinkedLot(lot);
         }
 
-        protected override void OnVisibleChanged(EventArgs e)
-        {
-            base.OnVisibleChanged(e);
-            this.RetryMissingLot();
-        }
-
-        protected override void OnResize(EventArgs e)
-        {
-            base.OnResize(e);
-            this.RetryMissingLot();
-        }
-
-        protected override void OnHandleDestroyed(EventArgs e)
-        {
-            this.WatchWindow(null);
-            base.OnHandleDestroyed(e);
-        }
-
         private void SearchLinkedLot(string lotId)
         {
             this.ResetBusy();
@@ -131,63 +113,6 @@ namespace Modern.Lab.Samples
             this.txtLotId.Text = lotId;
             this.txtLotId.AllowedCharacters = allowed;
             this.ExecuteSearchAsync(lotId);
-        }
-
-        private void ShowMissingLot()
-        {
-            if (this.missingLot.Length == 0)
-            {
-                this.WatchWindow(null);
-                return;
-            }
-
-            Form window = this.TopLevelControl as Form;
-            bool minimized = this.WindowState == FormWindowState.Minimized
-                    || (window != null && window.WindowState == FormWindowState.Minimized);
-
-            if (!this.Visible || minimized)
-            {
-                this.WatchWindow(window);
-                return;
-            }
-
-            this.WatchWindow(null);
-            string lotId = this.missingLot;
-            this.missingLot = string.Empty;
-            this.ShowWarningMessage("Lot " + lotId + " was not found.");
-        }
-
-        private void RetryMissingLot()
-        {
-            if (this.Visible && this.missingLot.Length > 0 && this.IsHandleCreated)
-            {
-                this.BeginInvoke(new MethodInvoker(this.ShowMissingLot));
-            }
-        }
-
-        private void WatchWindow(Form window)
-        {
-            if (ReferenceEquals(this.noticeWindow, window))
-            {
-                return;
-            }
-
-            if (this.noticeWindow != null)
-            {
-                this.noticeWindow.Resize -= this.OnNoticeWindowResize;
-            }
-
-            this.noticeWindow = window;
-
-            if (window != null)
-            {
-                window.Resize += this.OnNoticeWindowResize;
-            }
-        }
-
-        private void OnNoticeWindowResize(object sender, EventArgs e)
-        {
-            this.RetryMissingLot();
         }
 
         private void OnRefreshClick(object sender, EventArgs e)
@@ -205,7 +130,7 @@ namespace Modern.Lab.Samples
             this.ResetBusy();
             this.txtLotId.Text = string.Empty;
             this.pendingLot = string.Empty;
-            this.missingLot = string.Empty;
+            this.lotNotice.Clear();
             this.treeData = null;
             this.treeLotTree.DataSource = null;
             this.ClearSelection();
@@ -218,7 +143,7 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            this.missingLot = string.Empty;
+            this.lotNotice.Clear();
             string keyword = linkedLot.Length > 0 ? linkedLot : this.txtLotId.Text.Trim();
 
             if (keyword.Length == 0)
@@ -258,7 +183,7 @@ namespace Modern.Lab.Samples
 
                 if (linked && outcome.Failure == null)
                 {
-                    this.NoteMissingLot(linkedLot);
+                    this.lotNotice.Note(linkedLot);
                 }
 
                 return;
@@ -284,14 +209,8 @@ namespace Modern.Lab.Samples
 
             if (linked && exact == null)
             {
-                this.NoteMissingLot(linkedLot);
+                this.lotNotice.Note(linkedLot);
             }
-        }
-
-        private void NoteMissingLot(string lotId)
-        {
-            this.missingLot = lotId;
-            this.ShowMissingLot();
         }
 
         private void OnLotIdTextChanged(object sender, EventArgs e)

@@ -99,6 +99,17 @@ namespace Modern.Lab.Hosting.Reporting
         private ModernCardPanel gridCard;
         private ModernDataGrid grid;
         private DataTable listData;
+        private RequestParameters appliedConditions;
+        private RequestParameters linkConditions;
+        private Func<bool> linkFocus;
+        private string linkNotice;
+        private int linkSearch;
+        private int searchTicket;
+        private bool settingConditions;
+        private bool conditionsReady;
+        private readonly List<IDisposable> searchCovers = new List<IDisposable>();
+        private string heldNotice = string.Empty;
+        private Form noticeWindow;
 
         public ReportFormBase()
         {
@@ -112,6 +123,46 @@ namespace Modern.Lab.Hosting.Reporting
         protected DataTable ReportData
         {
             get { return this.reportData; }
+        }
+
+        /// <summary>
+        /// 지금 목록을 만든 바탕 조건(후보 콤보를 뺀 조건)의 값 묶음 — 조회를 보낼 때의 값을, 그 응답이 목록으로 묶일 때 확정한다.
+        /// 편집만 하고 조회하지 않은 값은 들어 있지 않다. 묶인 목록이 없으면(첫 조회 전 · 조회 실패) null 이다.
+        /// 바탕 조건의 키는 값이 비어도 모두 들어 있어, 같은 조건을 쓰는 다른 리포트의 <see cref="OpenLink"/> 에 그대로 넘길 수 있다.
+        /// </summary>
+        protected RequestParameters AppliedConditions
+        {
+            get { return this.appliedConditions; }
+        }
+
+        /// <summary>
+        /// 연결로 열기 — 다른 화면이 넘긴 바탕 조건으로 목록을 한 번 조회하고, 그 응답이 목록으로 묶이면 <paramref name="focus"/> 로 줄을 고르게 한다.
+        /// 바탕 조건은 넘겨받은 값으로 맞추고(기간만 — 다른 종류는 그대로 둔다) 후보 콤보 둘은 비운다. 처음 표시되기 전에 부르면
+        /// 기본 첫 조회 대신 이 조회만 나간다 — 셸은 새 화면을 보이기 전에, 이미 있는 화면은 다시 보이기 전에 부른다.
+        /// 응답이 묶이면 정렬과 칸 필터를 풀고 <paramref name="focus"/> 를 부르며, 그것이 false 를 돌려주면 <paramref name="notFoundText"/> 를
+        /// 한 번 알린다(화면이 숨겨졌거나 창이 최소화돼 있으면 다시 보일 때). 조회가 실패하면 일반 조회 실패다.
+        /// 응답을 기다리는 동안 사용자가 조건을 바꾸거나 스스로 조회하면, 또는 새 연결이 오면 이 연결은 버린다 — 줄을 고르지 않고 알리지도 않으며,
+        /// 늦게 온 응답은 목록을 바꾸지 않고 그 조회의 덮개는 그 자리에서 놓는다(공통 조회 잠금은 그 응답까지 남는다).
+        /// </summary>
+        /// <param name="conditions">바탕 조건의 값 묶음 — 이 리포트의 기간 조건 키가 모두 들어 있어야 한다(<see cref="AppliedConditions"/> 가 그런 묶음이다).</param>
+        /// <param name="focus">묶인 목록에서 대상 줄을 고르는 화면의 함수 — 골랐으면 true. null 이면 고르지 않는다.</param>
+        /// <param name="notFoundText">대상이 목록에 없을 때 알릴 글자. 비면 알리지 않는다.</param>
+        protected void OpenLink(RequestParameters conditions, Func<bool> focus, string notFoundText)
+        {
+            if (conditions == null || this.definition == null || this.IsDisposed || IsDesignTime())
+            {
+                return;
+            }
+
+            this.CancelLink();
+            this.linkConditions = conditions;
+            this.linkFocus = focus;
+            this.linkNotice = notFoundText ?? string.Empty;
+
+            if (this.conditionsReady)
+            {
+                this.StartLink();
+            }
         }
 
         protected void InitializeReport()
@@ -251,21 +302,58 @@ namespace Modern.Lab.Hosting.Reporting
                 this.definition.CandidatePicker.Attach(this);
             }
 
-            foreach (ReportCondition condition in this.definition.Conditions)
+            // 기본값을 채우는 동안의 조건 변경 통지는 건너뛴다 — 아래에서 한 번에 맞추고, 먼저 와 있는 연결을 취소하지 않는다.
+            this.settingConditions = true;
+
+            try
             {
-                condition.ApplyDefault();
+                foreach (ReportCondition condition in this.definition.Conditions)
+                {
+                    condition.ApplyDefault();
+                }
+            }
+            finally
+            {
+                this.settingConditions = false;
             }
 
+            this.conditionsReady = true;
             this.RefreshChips();
             this.ApplyIndicators(null);
             this.UpdateSearchState();
             this.WatchHostForDrawer();
+
+            // 표시 전에 연결이 와 있으면 기본 첫 조회 대신 그 연결의 조회만 보낸다.
+            if (this.linkConditions != null)
+            {
+                this.StartLink();
+                return;
+            }
+
             this.SyncCandidates();
 
             if (this.definition.SearchOnOpen)
             {
                 this.ExecuteSearch();
             }
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            this.RetryHeldNotice();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            this.RetryHeldNotice();
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            this.WatchNoticeWindow(null);
+            base.OnHandleDestroyed(e);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -282,6 +370,14 @@ namespace Modern.Lab.Hosting.Reporting
 
         internal void OnConditionChanged()
         {
+            // 틀이 조건을 채우는 동안(첫 표시의 기본값 · 연결의 조건)은 건너뛴다 — 채운 쪽이 끝에 한 번 맞춘다.
+            if (this.settingConditions)
+            {
+                return;
+            }
+
+            // 사용자가 조건을 고쳤다 — 기다리던 연결은 버린다.
+            this.CancelLink();
             this.UpdateSearchState();
             this.RefreshChips();
             this.SyncCandidates();
@@ -290,6 +386,7 @@ namespace Modern.Lab.Hosting.Reporting
         /// <summary>후보 콤보에서 고른 값이 바뀌었다 — 바로 조회한다(Lot Management 와 같다).</summary>
         internal void OnCandidatePicked()
         {
+            this.CancelLink();
             this.RefreshChips();
             this.ExecuteSearch();
         }
@@ -297,6 +394,7 @@ namespace Modern.Lab.Hosting.Reporting
         internal void OnConditionEnter()
         {
             // 조건 칸(서랍 포함)의 Enter 는 조회 버튼과 같은 사용자 조회다 — 머리글 정렬을 푼다(2026-11-25).
+            this.CancelLink();
             this.ClearSortsForSearch();
             this.ExecuteSearch();
             this.HideDrawer();
@@ -1307,6 +1405,7 @@ namespace Modern.Lab.Hosting.Reporting
         private void OnRefreshClick(object sender, EventArgs e)
         {
             // 사용자가 누른 조회 — 머리글 정렬을 푼다(2026-11-25).
+            this.CancelLink();
             this.ClearSortsForSearch();
 
             // 후보를 못 받았으면(바탕 조건 기록이 비어 있다) 여기서 다시 받는다 — 받았으면 아무 일도 없다.
@@ -1317,6 +1416,7 @@ namespace Modern.Lab.Hosting.Reporting
         private void OnResetClick(object sender, EventArgs e)
         {
             // 사용자가 누른 Reset — 조건과 함께 머리글 정렬도 푼다(2026-11-25).
+            this.CancelLink();
             this.ClearGridSorts();
 
             foreach (ReportCondition condition in this.definition.Conditions)
@@ -1396,6 +1496,8 @@ namespace Modern.Lab.Hosting.Reporting
             }
 
             RequestParameters parameters = this.definition.Parameters();
+            RequestParameters basis = this.definition.BasisParameters();
+            int ticket = ++this.searchTicket;
             LoadOutcome<DataTable> outcome;
 
             if (this.definition.CandidatePicker != null)
@@ -1403,9 +1505,18 @@ namespace Modern.Lab.Hosting.Reporting
                 this.definition.CandidatePicker.MarkApplied();
             }
 
-            using (this.Busy(LoadingText, this.definition.Title))
+            // 덮개는 조회마다 제 것을 쥔다 — 연결을 버릴 때 진행 중인 조회의 덮개를 먼저 놓을 수 있고, 늦게 끝난 조회가 남의 덮개를 건드리지 않는다.
+            IDisposable cover = this.Busy(LoadingText, this.definition.Title);
+            this.searchCovers.Add(cover);
+
+            try
             {
                 outcome = await this.FetchAsync(ChannelReport, () => this.RequestReport(parameters));
+            }
+            finally
+            {
+                this.searchCovers.Remove(cover);
+                cover.Dispose();
             }
 
             if (!outcome.IsCurrent)
@@ -1413,7 +1524,188 @@ namespace Modern.Lab.Hosting.Reporting
                 return;
             }
 
-            this.BindReport(outcome.Failure != null ? null : outcome.Value);
+            // 이 응답이 지금 연결이 보낸 조회의 것이면 묶은 뒤 줄을 고르게 한다 — 연결은 여기서 끝난다.
+            bool linked = ticket == this.linkSearch;
+            Func<bool> focus = linked ? this.linkFocus : null;
+            string notice = linked ? this.linkNotice : null;
+
+            if (linked)
+            {
+                this.linkSearch = 0;
+                this.linkFocus = null;
+                this.linkNotice = null;
+            }
+
+            if (outcome.Failure != null)
+            {
+                this.appliedConditions = null;
+                this.BindReport(null);
+                return;
+            }
+
+            this.appliedConditions = basis;
+
+            if (linked)
+            {
+                // 연결로 온 줄이 가려지지 않게 — 응답을 묶는 이 자리에서 정렬과 칸 필터를 푼다(기다리는 동안의 목록은 건드리지 않는다).
+                this.ClearGridSorts();
+                this.grid.ClearColumnFilters();
+            }
+
+            this.BindReport(outcome.Value);
+
+            if (focus != null && !focus() && !string.IsNullOrEmpty(notice))
+            {
+                this.HoldNotice(notice);
+            }
+        }
+
+        /// <summary>연결의 조건을 화면에 넣고 그 조회를 한 번 보낸다 — 바탕 조건은 넘겨받은 값으로, 후보 콤보 둘은 기간이 같아도 비운다.</summary>
+        private void StartLink()
+        {
+            RequestParameters conditions = this.linkConditions;
+            this.linkConditions = null;
+            this.settingConditions = true;
+
+            try
+            {
+                foreach (ReportCondition condition in this.definition.Conditions)
+                {
+                    if (condition.IsBasis)
+                    {
+                        condition.ApplyValues(conditions);
+                    }
+                    else
+                    {
+                        condition.Clear();
+                    }
+                }
+
+                if (this.definition.CandidatePicker != null)
+                {
+                    this.definition.CandidatePicker.Reset();
+                }
+            }
+            finally
+            {
+                this.settingConditions = false;
+            }
+
+            this.UpdateSearchState();
+            this.RefreshChips();
+            this.SyncCandidates();
+
+            // 진행 중이던 조회의 덮개는 여기서 놓는다 — 그 응답은 아래 조회가 낡은 것으로 만든다.
+            this.ReleaseSearchCovers();
+
+            int before = this.searchTicket;
+            this.ExecuteSearch();
+
+            if (this.searchTicket == before)
+            {
+                // 필수 조건이 비어 조회가 나가지 않았다 — 연결은 여기서 끝난다.
+                this.linkFocus = null;
+                this.linkNotice = null;
+                return;
+            }
+
+            this.linkSearch = this.searchTicket;
+        }
+
+        /// <summary>
+        /// 연결을 버린다 — 사용자의 조건 변경 · 스스로 하는 조회(Refresh · Reset · Enter · 후보 선택) · 새 연결이 부른다.
+        /// 기다리던 줄 선택과 보류한 알림을 버리고, 연결의 조회가 아직 응답 전이면 그 응답이 목록을 바꾸지 않게 채널을 폐기하고 덮개를 놓는다.
+        /// </summary>
+        private void CancelLink()
+        {
+            bool waiting = this.linkSearch != 0;
+            this.linkConditions = null;
+            this.linkFocus = null;
+            this.linkNotice = null;
+            this.linkSearch = 0;
+            this.HoldNotice(null);
+
+            if (waiting)
+            {
+                this.InvalidateChannel(ChannelReport);
+                this.ReleaseSearchCovers();
+            }
+        }
+
+        private void ReleaseSearchCovers()
+        {
+            IDisposable[] covers = this.searchCovers.ToArray();
+            this.searchCovers.Clear();
+
+            foreach (IDisposable cover in covers)
+            {
+                cover.Dispose();
+            }
+        }
+
+        /// <summary>연결의 못 찾음 알림 — 화면이 보이고 창이 최소화가 아닐 때 띄우고, 아니면 다시 보일 때까지 들고 있는다. null 이면 들고 있던 것을 버린다.</summary>
+        private void HoldNotice(string text)
+        {
+            this.heldNotice = text ?? string.Empty;
+            this.ShowHeldNotice();
+        }
+
+        private void ShowHeldNotice()
+        {
+            if (this.heldNotice.Length == 0)
+            {
+                this.WatchNoticeWindow(null);
+                return;
+            }
+
+            Form window = this.TopLevelControl as Form;
+            bool minimized = this.WindowState == FormWindowState.Minimized
+                    || (window != null && window.WindowState == FormWindowState.Minimized);
+
+            if (!this.Visible || minimized)
+            {
+                this.WatchNoticeWindow(window);
+                return;
+            }
+
+            this.WatchNoticeWindow(null);
+            string text = this.heldNotice;
+            this.heldNotice = string.Empty;
+            this.ShowWarningMessage(text);
+        }
+
+        private void RetryHeldNotice()
+        {
+            if (this.heldNotice.Length > 0 && this.Visible && this.IsHandleCreated)
+            {
+                this.BeginInvoke(new MethodInvoker(this.ShowHeldNotice));
+            }
+        }
+
+        // 알림을 들고 있는 동안만 호스트 창의 크기 변화(최소화에서 복원)를 본다 — 띄우거나 버리거나 닫힐 때 푼다.
+        private void WatchNoticeWindow(Form window)
+        {
+            if (object.ReferenceEquals(this.noticeWindow, window))
+            {
+                return;
+            }
+
+            if (this.noticeWindow != null)
+            {
+                this.noticeWindow.Resize -= this.OnNoticeWindowResize;
+            }
+
+            this.noticeWindow = window;
+
+            if (window != null)
+            {
+                window.Resize += this.OnNoticeWindowResize;
+            }
+        }
+
+        private void OnNoticeWindowResize(object sender, EventArgs e)
+        {
+            this.RetryHeldNotice();
         }
 
         private void BindReport(DataTable rows)

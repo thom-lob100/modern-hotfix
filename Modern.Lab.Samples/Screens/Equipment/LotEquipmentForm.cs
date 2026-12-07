@@ -70,6 +70,23 @@ namespace Modern.Lab.Samples
         private bool lotFinderBinding;
         private bool groupSetup;
         private string loadedEqpGrpId = string.Empty;
+        private const string channelLinkedLot = "linkedLot";
+        private readonly LinkedLotNotice lotNotice;
+        private int linkVersion;
+        private string pendingLot = string.Empty;
+        private string linkTarget;
+        private bool linkTargetFirst;
+        private bool firstSearchSent;
+        private int listTicket;
+        private int firstTicket;
+        private int allGroupsTicket;
+        private bool keepUndecided;
+        private IDisposable linkBusy;
+        private bool linkProbeFailed;
+        private readonly List<string[]> listCovers = new List<string[]>();
+        private readonly List<IDisposable> listBusy = new List<IDisposable>();
+        private readonly Dictionary<string, int> noticeEpochs = new Dictionary<string, int>();
+        private readonly Dictionary<string, string> noticeAsked = new Dictionary<string, string>();
         private readonly System.Windows.Forms.Timer refreshTimer = new System.Windows.Forms.Timer();
         private const string channelJobState = "jobState";
         private const int JobStateTrackIntervalMs = 3000;
@@ -120,6 +137,7 @@ namespace Modern.Lab.Samples
         public LotEquipmentForm()
         {
             this.InitializeComponent();
+            this.lotNotice = new LinkedLotNotice(this, this.ShowWarningMessage);
             SearchBandLayout.Attach(this.searchCard,
                     new SearchBandLayout.Field[]
                     {
@@ -221,6 +239,7 @@ namespace Modern.Lab.Samples
             this.RefreshActionStates();
 
             this.LoadGroups();
+            this.firstSearchSent = true;
             this.ExecuteSearch();
         }
 
@@ -262,8 +281,336 @@ namespace Modern.Lab.Samples
                 return;
             }
 
+            this.CancelLink();
+            this.keepUndecided = false;
             this.StopJobStateTracking();
             this.ExecuteSearch();
+        }
+
+        public void OpenLot(string lotId)
+        {
+            string lot = (lotId ?? string.Empty).Trim();
+
+            if (lot.Length == 0 || this.jobCheckInFlight || this.ActionInProgress)
+            {
+                return;
+            }
+
+            this.CancelLink();
+
+            if (!this.firstSearchSent || (this.allGroupsTicket != 0 && this.allGroupsTicket == this.firstTicket))
+            {
+                this.pendingLot = lot;
+                return;
+            }
+
+            this.FindLinkedLot(lot);
+        }
+
+        private void CancelLink()
+        {
+            this.linkVersion++;
+            this.pendingLot = string.Empty;
+            this.lotNotice.Clear();
+            this.ReleaseLinkProbe();
+        }
+
+        private void ReleaseLinkProbe()
+        {
+            IDisposable busy = this.linkBusy;
+
+            if (busy == null && !this.linkProbeFailed)
+            {
+                return;
+            }
+
+            this.linkBusy = null;
+            this.linkProbeFailed = false;
+            this.InvalidateChannel(channelLinkedLot);
+
+            if (busy != null)
+            {
+                busy.Dispose();
+                this.RestoreListCover();
+            }
+        }
+
+        private void RestoreListCover()
+        {
+            if (this.listCovers.Count == 0)
+            {
+                return;
+            }
+
+            string[] text = this.listCovers[this.listCovers.Count - 1];
+            this.Busy(text[0], text[1]).Dispose();
+        }
+
+        private async void FindLinkedLot(string lotId)
+        {
+            int version = this.linkVersion;
+            IDisposable busy = this.Busy("Finding lot...", lotId);
+            this.linkBusy = busy;
+            LoadOutcome<DataTable> outcome;
+
+            try
+            {
+                outcome = await this.FetchAsync(channelLinkedLot, () => this.FetchAllLots());
+            }
+            finally
+            {
+                bool owned = this.linkBusy == busy;
+
+                if (owned)
+                {
+                    this.linkBusy = null;
+                }
+
+                busy.Dispose();
+
+                if (owned)
+                {
+                    this.RestoreListCover();
+                }
+            }
+
+            if (!outcome.IsCurrent || version != this.linkVersion)
+            {
+                return;
+            }
+
+            if (outcome.Failure != null)
+            {
+                this.linkProbeFailed = true;
+
+                if (outcome.Failure is ResponseContractException)
+                {
+                    this.ShowErrorMessage(
+                            this.QueryFailedCaption,
+                            ResponseColumns.MissingWhy,
+                            ResponseColumns.MissingNext,
+                            outcome.Failure.Message);
+                }
+
+                return;
+            }
+
+            if (this.jobCheckInFlight || this.ActionInProgress)
+            {
+                return;
+            }
+
+            DataTable lots = outcome.Value;
+
+            if (EquipmentLotPresenter.FindById(lots, Schemas.LotPriority.RowKey, lotId) == null)
+            {
+                this.lotNotice.Note(lotId);
+                return;
+            }
+
+            this.ApplyLinkedLot(lotId, lots);
+        }
+
+        private DataTable FetchAllLots()
+        {
+            DataTable lots = this.GetLotPriorities(string.Empty, string.Empty, string.Empty);
+
+            if (lots == null)
+            {
+                return null;
+            }
+
+            TableReception reception = TableJudgment.Receive(
+                    EquipmentLotContracts.LotTable, lots, Contracts, EquipmentLotPresenter.ScreenColumns);
+
+            if (reception.IsMissingRequired)
+            {
+                throw new ResponseContractException(ResponseColumns.MissingDetails(reception.Response));
+            }
+
+            return lots;
+        }
+
+        private void ApplyLinkedLot(string lotId, DataTable lots)
+        {
+            bool groupChanged = this.loadedEqpGrpId.Length > 0 || this.SelectedEqpGrpId().Length > 0;
+            this.ClearGroup();
+
+            this.InvalidateChannel(channelLots);
+            this.allGroupsTicket = 0;
+            this.ReleaseListCovers();
+            this.userRefresh = false;
+
+            if (groupChanged)
+            {
+                this.StopJobStateTracking();
+                this.InvalidateChannel(channelEquipments);
+                this.BindLotPriorities(null, false);
+                this.BindEquipmentPriorityTable(null, string.Empty, false);
+            }
+
+            this.loadedEqpGrpId = string.Empty;
+            this.linkTarget = lotId;
+
+            try
+            {
+                this.BindLotPriorities(lots, false);
+            }
+            finally
+            {
+                this.linkTarget = null;
+            }
+
+            if (Judged(this.lotCurrent) && this.decision.LotId != lotId)
+            {
+                this.lotNotice.Note(lotId);
+            }
+        }
+
+        private void ClearGroup()
+        {
+            this.groupSetup = true;
+
+            try
+            {
+                this.cboGroup.SelectedIndex = -1;
+                this.cboGroup.Text = string.Empty;
+            }
+            finally
+            {
+                this.groupSetup = false;
+            }
+        }
+
+        private void ReleaseListCovers()
+        {
+            IDisposable[] covers = this.listBusy.ToArray();
+            this.listBusy.Clear();
+            this.listCovers.Clear();
+
+            foreach (IDisposable cover in covers)
+            {
+                cover.Dispose();
+            }
+        }
+
+        private int NoticeEpoch(string tableId)
+        {
+            int epoch;
+            return this.noticeEpochs.TryGetValue(tableId, out epoch) ? epoch : 0;
+        }
+
+        private void DropNotices(string tableId)
+        {
+            this.noticeEpochs[tableId] = this.NoticeEpoch(tableId) + 1;
+        }
+
+        private static string NoticeCell(DataRow lot, string column)
+        {
+            return lot == null || lot.RowState == DataRowState.Detached
+                    ? string.Empty
+                    : TableHelper.CellText(lot, column).Trim();
+        }
+
+        private string NoticeConditions(string tableId)
+        {
+            DataRow lot = this.decision.Lot;
+            string lotId = this.decision.LotId;
+
+            switch (tableId)
+            {
+                case EquipmentLotContracts.LotTable:
+                    return this.SelectedEqpGrpId();
+                case EquipmentLotContracts.EquipmentTable:
+                    return string.Join(
+                            "|", lotId,
+                            NoticeCell(lot, Schemas.EquipmentPriority.EqpGrpId.Name),
+                            NoticeCell(lot, Schemas.LotPriority.EqpId.Name));
+                case EquipmentLotContracts.ChildEquipmentTable:
+                    return string.Join("|", lotId, this.childEqpId);
+                case EquipmentLotContracts.PortTable:
+                    return string.Join(
+                            "|", lotId, this.portEqpId,
+                            NoticeCell(lot, Schemas.LotPriority.PortNm.Name),
+                            NoticeCell(lot, Schemas.LotPriority.GoalPortNm.Name));
+                case EquipmentLotContracts.DurableTable:
+                    return string.Join(
+                            "|", lotId, this.durableListEqpId, this.durableListGoalPortNm,
+                            NoticeCell(lot, Schemas.LotPriority.GoalDurableId.Name));
+                default:
+                    return this.reqSerialNo;
+            }
+        }
+
+        private void BindAsked(string tableId, string asked, Action bind)
+        {
+            string previous;
+            bool nested = this.noticeAsked.TryGetValue(tableId, out previous);
+            this.noticeAsked[tableId] = asked;
+
+            try
+            {
+                bind();
+            }
+            finally
+            {
+                if (nested)
+                {
+                    this.noticeAsked[tableId] = previous;
+                }
+                else
+                {
+                    this.noticeAsked.Remove(tableId);
+                }
+            }
+        }
+
+        private void NotifyMissingColumns(string tableId, TableResponse response, bool silent)
+        {
+            if (silent)
+            {
+                return;
+            }
+
+            string conditions;
+
+            if (!this.noticeAsked.TryGetValue(tableId, out conditions))
+            {
+                conditions = this.NoticeConditions(tableId);
+            }
+
+            if (conditions != this.NoticeConditions(tableId))
+            {
+                return;
+            }
+
+            if (!this.IsHandleCreated)
+            {
+                this.ShowMissingColumns(response, false);
+                return;
+            }
+
+            this.DropNotices(tableId);
+            int epoch = this.NoticeEpoch(tableId);
+
+            this.BeginInvoke(new MethodInvoker(delegate
+            {
+                if (!this.IsDisposed && !this.Disposing
+                        && epoch == this.NoticeEpoch(tableId) && conditions == this.NoticeConditions(tableId))
+                {
+                    this.ShowMissingColumns(response, false);
+                }
+            }));
+        }
+
+        protected override void OnLoadFailed(string channel, Exception failure)
+        {
+            if (channel == channelLinkedLot && failure is ResponseContractException)
+            {
+                return;
+            }
+
+            base.OnLoadFailed(channel, failure);
         }
 
         private void AfterJobAction(string lotId)
@@ -358,6 +705,7 @@ namespace Modern.Lab.Samples
 
         private void OnRefreshClick(object sender, EventArgs e)
         {
+            this.CancelLink();
             this.ClearGridSorts();
             this.secondsLeft = this.intervalSeconds;
             this.UpdateCountdown();
@@ -586,10 +934,27 @@ namespace Modern.Lab.Samples
         private async void ExecuteSearch(bool silent = false)
         {
             string eqpGrpId = this.SelectedEqpGrpId();
+            string asked = this.NoticeConditions(EquipmentLotContracts.LotTable);
             bool inPlace = !silent && this.lotData != null && eqpGrpId == this.loadedEqpGrpId;
             this.userRefresh = inPlace;
 
             IDisposable busy = silent ? null : this.Busy("Loading lots...", eqpGrpId);
+            string[] coverText = silent ? null : new string[] { "Loading lots...", eqpGrpId };
+
+            if (busy != null)
+            {
+                this.listCovers.Add(coverText);
+                this.listBusy.Add(busy);
+            }
+
+            int ticket = ++this.listTicket;
+
+            if (this.firstTicket == 0)
+            {
+                this.firstTicket = ticket;
+            }
+
+            this.allGroupsTicket = eqpGrpId.Length == 0 && !silent ? ticket : 0;
 
             if (!silent && !inPlace)
             {
@@ -606,19 +971,69 @@ namespace Modern.Lab.Samples
             }
             finally
             {
+                if (this.allGroupsTicket == ticket)
+                {
+                    this.allGroupsTicket = 0;
+                }
+
                 if (busy != null)
                 {
+                    this.listCovers.Remove(coverText);
+                    this.listBusy.Remove(busy);
                     busy.Dispose();
                 }
             }
 
             if (!outcome.IsCurrent)
             {
+                this.FindPendingLot();
                 return;
             }
 
             this.loadedEqpGrpId = eqpGrpId;
-            this.BindLotPriorities(outcome.Failure != null ? null : outcome.Value, silent || inPlace);
+            string firstLot = this.pendingLot;
+            this.pendingLot = string.Empty;
+            bool first = ticket == this.firstTicket;
+            bool linked = firstLot.Length > 0 && first && eqpGrpId.Length == 0 && outcome.Failure == null;
+            this.linkTarget = linked ? firstLot : null;
+            this.linkTargetFirst = linked;
+
+            try
+            {
+                DataTable lots = outcome.Failure != null ? null : outcome.Value;
+                this.BindAsked(EquipmentLotContracts.LotTable, asked, () => this.BindLotPriorities(lots, silent || inPlace));
+            }
+            finally
+            {
+                this.linkTarget = null;
+                this.linkTargetFirst = false;
+            }
+
+            if (linked && Judged(this.lotCurrent) && this.decision.LotId != firstLot)
+            {
+                this.lotNotice.Note(firstLot);
+            }
+            else if (linked && this.decision.LotId == firstLot)
+            {
+                this.ClearGroup();
+            }
+            else if (firstLot.Length > 0 && (!first || eqpGrpId.Length > 0))
+            {
+                this.FindLinkedLot(firstLot);
+            }
+        }
+
+        private void FindPendingLot()
+        {
+            if (this.IsDisposed || this.Disposing || this.pendingLot.Length == 0
+                    || (this.allGroupsTicket != 0 && this.allGroupsTicket == this.firstTicket))
+            {
+                return;
+            }
+
+            string lot = this.pendingLot;
+            this.pendingLot = string.Empty;
+            this.FindLinkedLot(lot);
         }
 
         private void BindEquipmentPriorityTable(DataTable equipments, string keepEqpId, bool silent)
@@ -793,7 +1208,7 @@ namespace Modern.Lab.Samples
                         this.RefreshActionStates();
                     }
 
-                    this.LoadDependent(channelDurables, () => this.GetDurablePriorities(eqpId, goalPortNm, refreshLot), table => this.BindDurablePriorities(table, true, true, lotChanged), false, true, null);
+                    this.LoadDependent(channelDurables, EquipmentLotContracts.DurableTable, () => this.GetDurablePriorities(eqpId, goalPortNm, refreshLot), table => this.BindDurablePriorities(table, true, true, lotChanged), false, true, null);
                 }
 
                 return;
@@ -810,7 +1225,7 @@ namespace Modern.Lab.Samples
                 DataRow keptLot = ActionRows.Copy(this.decision.Lot);
                 this.durablesPending = !runMode;
                 this.UpdateMaterialsPending();
-                this.LoadDependent(channelDurables, () => this.GetDurablePriorities(eqpId, goalPortNm, keptLot), table => this.BindDurablePriorities(table, false, true, true), false, false, null);
+                this.LoadDependent(channelDurables, EquipmentLotContracts.DurableTable, () => this.GetDurablePriorities(eqpId, goalPortNm, keptLot), table => this.BindDurablePriorities(table, false, true, true), false, false, null);
                 this.dependentSerial++;
                 this.RefreshDecisionPanel();
                 this.RefreshActionStates();
@@ -835,7 +1250,7 @@ namespace Modern.Lab.Samples
 
             this.durableListLotId = this.decision.LotId;
             DataRow durableLot = ActionRows.Copy(this.decision.Lot);
-            this.LoadDependent(channelDurables, () => this.GetDurablePriorities(eqpId, goalPortNm, durableLot), table => this.BindDurablePriorities(table, false, false, true), !runMode, false, this.durableCover);
+            this.LoadDependent(channelDurables, EquipmentLotContracts.DurableTable, () => this.GetDurablePriorities(eqpId, goalPortNm, durableLot), table => this.BindDurablePriorities(table, false, false, true), !runMode, false, this.durableCover);
             this.dependentSerial++;
             this.RefreshDecisionPanel();
             this.RefreshActionStates();
@@ -887,8 +1302,10 @@ namespace Modern.Lab.Samples
         }
 
         private async void LoadDependent(
-                string channel, Func<DataTable> request, Action<DataTable> bind, bool busy, bool silent, DependentCover cover)
+                string channel, string tableId, Func<DataTable> request, Action<DataTable> bind, bool busy, bool silent, DependentCover cover)
         {
+            string asked = this.NoticeConditions(tableId);
+
             if (busy)
             {
                 this.decisionPending++;
@@ -929,7 +1346,8 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            bind(outcome.Failure != null ? null : outcome.Value);
+            DataTable table = outcome.Failure != null ? null : outcome.Value;
+            this.BindAsked(tableId, asked, () => bind(table));
         }
 
         private DataTable BindJudged(
@@ -941,6 +1359,7 @@ namespace Modern.Lab.Samples
             if (incoming == null)
             {
                 current = null;
+                this.DropNotices(tableId);
                 return null;
             }
 
@@ -950,9 +1369,11 @@ namespace Modern.Lab.Samples
             if (reception.IsMissingRequired)
             {
                 current = null;
-                this.ShowMissingColumns(reception.Response, silent && !this.userRefresh);
+                this.NotifyMissingColumns(tableId, reception.Response, silent && !this.userRefresh);
                 return null;
             }
+
+            this.DropNotices(tableId);
 
             if (reception.HasReservedColumns)
             {
@@ -1067,7 +1488,7 @@ namespace Modern.Lab.Samples
             if (eqpId.Length > 0)
             {
                 DataRow portLot = ActionRows.Copy(this.decision.Lot);
-                this.LoadDependent(channelPorts, () => this.GetPortPriorities(eqpId, portLot), table => this.BindPortPriorities(table, same), !same && eqpId == this.decision.EqpId, same, same ? null : this.portCover);
+                this.LoadDependent(channelPorts, EquipmentLotContracts.PortTable, () => this.GetPortPriorities(eqpId, portLot), table => this.BindPortPriorities(table, same), !same && eqpId == this.decision.EqpId, same, same ? null : this.portCover);
             }
             else
             {
@@ -1094,7 +1515,7 @@ namespace Modern.Lab.Samples
             if (eqpId.Length > 0)
             {
                 DataRow childLot = ActionRows.Copy(this.decision.Lot);
-                this.LoadDependent(channelChildren, () => this.GetChildEquipmentPriorities(eqpId, childLot), table => this.BindChildEquipments(table, same), false, same, null);
+                this.LoadDependent(channelChildren, EquipmentLotContracts.ChildEquipmentTable, () => this.GetChildEquipmentPriorities(eqpId, childLot), table => this.BindChildEquipments(table, same), false, same, null);
                 return;
             }
 
@@ -1460,8 +1881,37 @@ namespace Modern.Lab.Samples
 
             this.RefreshDecisionTitles();
 
-            this.decision.Lot = EquipmentLotPresenter.FindById(this.lotData, Schemas.LotPriority.RowKey, previousLotId)
-                    ?? EquipmentLotPresenter.TopPriority(this.lotData);
+            DataRow linkedLot = this.linkTarget == null
+                    ? null
+                    : EquipmentLotPresenter.FindById(this.lotData, Schemas.LotPriority.RowKey, this.linkTarget);
+            bool linkMissed = linkedLot == null && this.linkTarget != null && this.linkTargetFirst;
+
+            if (linkedLot != null)
+            {
+                this.decision.Lot = linkedLot;
+                this.keepUndecided = false;
+
+                if (this.linkTarget != previousLotId)
+                {
+                    this.lotRetarget = true;
+                    this.lotEquipmentsPending = true;
+                    this.UpdateMaterialsPending();
+                }
+            }
+            else if (linkMissed)
+            {
+                this.decision.Lot = null;
+                this.keepUndecided = Judged(this.lotCurrent);
+            }
+            else if (this.keepUndecided)
+            {
+                this.decision.Lot = null;
+            }
+            else
+            {
+                this.decision.Lot = EquipmentLotPresenter.FindById(this.lotData, Schemas.LotPriority.RowKey, previousLotId)
+                        ?? EquipmentLotPresenter.TopPriority(this.lotData);
+            }
 
             this.ResolveDecisionPortsIfEmpty();
             this.cycleLotsReflected = true;
@@ -1474,6 +1924,15 @@ namespace Modern.Lab.Samples
                 if (!silent || this.gridLotPriorities.SelectedItem == null)
                 {
                     this.SelectRow(this.gridLotPriorities, this.lotData, Schemas.LotPriority.RowKey, this.decision.LotId);
+                }
+
+                if (linkedLot != null)
+                {
+                    this.gridLotPriorities.SelectRow(item => object.ReferenceEquals(LiveRow(item), linkedLot));
+                }
+                else if (this.keepUndecided || linkMissed)
+                {
+                    this.gridLotPriorities.SelectedIndex = -1;
                 }
             }
             finally
@@ -1647,7 +2106,8 @@ namespace Modern.Lab.Samples
             }
 
             bool retarget = this.lotRetarget;
-            DataRow equipmentLot = this.decision.Lot;
+            DataRow equipmentLot = ActionRows.Copy(this.decision.Lot);
+            string asked = this.NoticeConditions(EquipmentLotContracts.EquipmentTable);
             LoadOutcome<DataTable> outcome = await this.FetchAsync(
                     channelEquipments, () => this.GetEquipmentPriorities(equipmentLot), !this.userRefresh);
 
@@ -1675,9 +2135,11 @@ namespace Modern.Lab.Samples
 
             bool durablesListed = this.durableListGoalPortNm.Length > 0 && this.durableListLotId != lotId;
             string keepEqpId = this.decision.EqpId;
-            this.BindEquipmentPriorityTable(outcome.Value, keepEqpId, true, true, retarget);
+            this.BindAsked(
+                    EquipmentLotContracts.EquipmentTable, asked,
+                    () => this.BindEquipmentPriorityTable(outcome.Value, keepEqpId, true, true, retarget));
 
-            if (durablesListed)
+            if (durablesListed && this.durableListLotId != lotId)
             {
                 this.SyncDecisionDurables(true);
             }
@@ -1690,6 +2152,8 @@ namespace Modern.Lab.Samples
                 return;
             }
 
+            this.CancelLink();
+            this.keepUndecided = false;
             this.FollowSelectedLot();
             this.SyncLotFinder(this.SelectedLotId());
             string key = this.SelectedRequestSerialNo();
@@ -1730,6 +2194,12 @@ namespace Modern.Lab.Samples
             }
 
             int requestSerial = ++this.requestLoadSerial;
+
+            if (!silent || this.userRefresh)
+            {
+                this.DropNotices(EquipmentLotContracts.RequestTable);
+                this.DropNotices(EquipmentLotContracts.SampleTable);
+            }
 
             if (coverInstead)
             {
@@ -1788,7 +2258,11 @@ namespace Modern.Lab.Samples
                 return;
             }
 
-            this.BindRequestSamples(outcome.Value, silent);
+            RequestSnapshot snapshot = outcome.Value;
+            this.BindAsked(
+                    EquipmentLotContracts.RequestTable, key,
+                    () => this.BindAsked(
+                            EquipmentLotContracts.SampleTable, key, () => this.BindRequestSamples(snapshot, silent)));
         }
 
         private RequestSnapshot GetRequestSnapshot(string reqSerialNo)
@@ -2480,6 +2954,7 @@ namespace Modern.Lab.Samples
             DataRow materialLot = ActionRows.Copy(this.decision.Lot);
             DataRow durableLot = ActionRows.Copy(this.decision.Lot);
 
+            this.CancelLink();
             this.jobCheckInFlight = true;
             this.decisionPending++;
             this.decisionBusy.Busy = true;

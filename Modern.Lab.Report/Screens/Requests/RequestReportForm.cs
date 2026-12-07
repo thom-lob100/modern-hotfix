@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Data;
 using Modern.Lab.Controls.Wpf.Data;
+using Modern.Lab.Hosting.Messaging;
 using Modern.Lab.Hosting.Reporting;
 
 namespace Modern.Lab.Report
@@ -24,6 +25,37 @@ namespace Modern.Lab.Report
             this.ReportGrid.Look = GridLook.List;
             this.header = new RequestFlowHeader();
             this.ShowHeader(this.header, RequestFlowHeader.PanelHeight);
+        }
+
+        public void OpenRequest(string reqSerialNo, RequestParameters conditions)
+        {
+            string serial = reqSerialNo ?? string.Empty;
+
+            if (serial.Trim().Length == 0 || conditions == null)
+            {
+                return;
+            }
+
+            this.OpenLink(conditions, () => this.FocusRequest(serial), "Request " + serial + " was not found.");
+        }
+
+        private bool FocusRequest(string serial)
+        {
+            if (this.ReportGrid.SelectRow(item => IsRequest(item, serial)))
+            {
+                return true;
+            }
+
+            this.ReportGrid.SelectedIndex = -1;
+            return false;
+        }
+
+        private static bool IsRequest(object item, string serial)
+        {
+            DataRowView view = item as DataRowView;
+
+            return view != null
+                    && string.Equals(RequestFlowRows.SerialKey(view.Row), serial, StringComparison.Ordinal);
         }
 
         protected override void PrepareRows(DataTable rows)
