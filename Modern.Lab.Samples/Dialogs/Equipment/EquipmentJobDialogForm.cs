@@ -19,6 +19,8 @@ namespace Modern.Lab.Samples
         private const string waferChannel = "jobWafers";
         private const int summaryRowHeight = 42;
         private const int listRowHeight = 54;
+        private const string targetsUnconfirmedReason = "The job targets could not be confirmed.";
+        private const string scopeRetryText = "Close and try again.";
         private static readonly char[] lineBreaks = { '\r', '\n', '\v', '\f', '\u0085', '\u2028', '\u2029' };
         private readonly EquipmentJobDialogOptions options;
         private readonly List<WaferRailEntry> waferEntries = new List<WaferRailEntry>();
@@ -143,8 +145,7 @@ namespace Modern.Lab.Samples
 
             if (outcome.Failure != null)
             {
-                this.lblScope.Text = "The list could not be loaded. Close and try again.";
-                this.railWafers.EmptyText = this.lblScope.Text;
+                this.railWafers.EmptyText = this.SetScopeText("The list could not be loaded.", scopeRetryText);
                 return;
             }
 
@@ -208,18 +209,20 @@ namespace Modern.Lab.Samples
             {
                 this.railWafers.EmptyText = "Nothing is listed for this lot.";
                 this.railWafers.SetEntries(null);
-                this.lblScope.Text = "Nothing is listed for this lot.";
+                this.SetScopeText(
+                        this.ViewOnly ? targetsUnconfirmedReason : "Nothing is listed for this lot.",
+                        this.ViewOnly ? scopeRetryText : string.Empty);
                 this.RefreshSelection();
                 return;
             }
 
             if (wafers == null || !wafers.Columns.Contains(Schemas.Wafer.WfId.Name))
             {
-                this.lblScope.Text = "The list could not be read. Close and try again.";
-                this.railWafers.EmptyText = this.lblScope.Text;
+                string message = this.SetScopeText("The list could not be read.", scopeRetryText);
+                this.railWafers.EmptyText = message;
                 this.railWafers.SetEntries(null);
                 this.RefreshSelection();
-                this.ShowErrorMessage("Lookup failed", this.lblScope.Text, wafers == null
+                this.ShowErrorMessage("Lookup failed", message, wafers == null
                         ? "The list response has no table."
                         : "The list response has no " + Schemas.Wafer.WfId.Name + " column.");
                 return;
@@ -267,10 +270,13 @@ namespace Modern.Lab.Samples
 
                 string id = Schemas.Wafer.WfId.Text(row);
 
-                if (id.Length > 0)
+                if (id.Length == 0)
                 {
-                    ids.Add(id);
+                    ids.Clear();
+                    return ids;
                 }
+
+                ids.Add(id);
             }
 
             return ids;
@@ -343,7 +349,9 @@ namespace Modern.Lab.Samples
 
             if (this.ready)
             {
-                this.lblScope.Text = this.ScopeText(ids.Count, total);
+                this.SetScopeText(
+                        this.targetsUnconfirmed ? targetsUnconfirmedReason : this.ScopeText(ids.Count, total),
+                        this.targetsUnconfirmed ? scopeRetryText : string.Empty);
             }
 
             bool usable = this.ready && !this.closed && total > 0;
@@ -374,7 +382,23 @@ namespace Modern.Lab.Samples
                 return "Partial — " + selected + " of " + total + " selected";
             }
 
-            return this.targetsUnconfirmed ? "The job targets could not be confirmed. Close and try again." : "Nothing selected";
+            return "Nothing selected";
+        }
+
+        private string SetScopeText(string message, string nextStep = "")
+        {
+            string fullText = nextStep.Length == 0 ? message : message + " " + nextStep;
+            this.lblScope.AccessibleName = fullText;
+            this.lblScope.TopLabel = string.Empty;
+            this.lblScope.Text = fullText;
+
+            if (nextStep.Length > 0 && this.lblScope.MeasureTextWidth() > this.lblScope.Width)
+            {
+                this.lblScope.TopLabel = message;
+                this.lblScope.Text = nextStep;
+            }
+
+            return fullText;
         }
 
         private void OnAllCheckedChanged(object sender, EventArgs e)
