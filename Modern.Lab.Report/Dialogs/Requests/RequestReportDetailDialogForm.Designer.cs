@@ -29,50 +29,49 @@ namespace Modern.Lab.Report
         /// </summary>
         private void InitializeComponent()
         {
-            this.lblRequest = new System.Windows.Forms.Label();
-            this.gridValues = new Modern.Lab.WinForms.Controls.Data.ModernDataGrid();
+            this.fieldRequest = new Modern.Lab.WinForms.Controls.Display.ModernFieldList();
+            this.gridSteps = new Modern.Lab.WinForms.Controls.Data.ModernDataGrid();
             this.buttonPanel = new System.Windows.Forms.Panel();
             this.btnClose = new Modern.Lab.WinForms.Controls.Input.ModernButton();
             this.buttonPanel.SuspendLayout();
             this.SuspendLayout();
             //
-            // lblRequest
+            // fieldRequest
             //
-            this.lblRequest.Dock = System.Windows.Forms.DockStyle.Top;
-            this.lblRequest.Font = new System.Drawing.Font("Segoe UI", 11F, System.Drawing.FontStyle.Bold);
-            this.lblRequest.Location = new System.Drawing.Point(16, 16);
-            this.lblRequest.Name = "lblRequest";
-            this.lblRequest.Size = new System.Drawing.Size(528, 36);
-            this.lblRequest.TabIndex = 0;
-            this.lblRequest.Text = "Request";
-            this.lblRequest.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
+            this.fieldRequest.Columns = 4;
+            this.fieldRequest.Dock = System.Windows.Forms.DockStyle.Top;
+            this.fieldRequest.Location = new System.Drawing.Point(16, 16);
+            this.fieldRequest.Name = "fieldRequest";
+            this.fieldRequest.Size = new System.Drawing.Size(1368, 92);
+            this.fieldRequest.TabIndex = 0;
             //
-            // gridValues
+            // gridSteps
             //
-            this.gridValues.AllowColumnFilters = false;
-            this.gridValues.Dock = System.Windows.Forms.DockStyle.Fill;
-            this.gridValues.EmptyText = "No values";
-            this.gridValues.Location = new System.Drawing.Point(16, 52);
-            this.gridValues.Name = "gridValues";
-            this.gridValues.ShowStatusBar = false;
-            this.gridValues.Size = new System.Drawing.Size(528, 644);
-            this.gridValues.TabIndex = 1;
-            this.gridValues.Child = null;
+            this.gridSteps.AllowColumnFilters = false;
+            this.gridSteps.AutoFitColumns = true;
+            this.gridSteps.Dock = System.Windows.Forms.DockStyle.Fill;
+            this.gridSteps.EmptyText = "No process data";
+            this.gridSteps.Location = new System.Drawing.Point(16, 108);
+            this.gridSteps.Name = "gridSteps";
+            this.gridSteps.ShowStatusBar = false;
+            this.gridSteps.Size = new System.Drawing.Size(1368, 548);
+            this.gridSteps.TabIndex = 1;
+            this.gridSteps.Child = null;
             //
             // buttonPanel
             //
             this.buttonPanel.Controls.Add(this.btnClose);
             this.buttonPanel.Dock = System.Windows.Forms.DockStyle.Bottom;
-            this.buttonPanel.Location = new System.Drawing.Point(16, 696);
+            this.buttonPanel.Location = new System.Drawing.Point(16, 656);
             this.buttonPanel.Name = "buttonPanel";
-            this.buttonPanel.Size = new System.Drawing.Size(528, 48);
+            this.buttonPanel.Size = new System.Drawing.Size(1368, 48);
             this.buttonPanel.TabIndex = 2;
             //
             // btnClose
             //
             this.btnClose.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.btnClose.Kind = Modern.Lab.Controls.Wpf.Input.ButtonKind.Subtle;
-            this.btnClose.Location = new System.Drawing.Point(440, 12);
+            this.btnClose.Location = new System.Drawing.Point(1280, 12);
             this.btnClose.Name = "btnClose";
             this.btnClose.Size = new System.Drawing.Size(88, 32);
             this.btnClose.TabIndex = 0;
@@ -86,9 +85,9 @@ namespace Modern.Lab.Report
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.AcceptButton = this.btnClose;
             this.CancelButton = this.btnClose;
-            this.ClientSize = new System.Drawing.Size(560, 760);
-            this.Controls.Add(this.gridValues);
-            this.Controls.Add(this.lblRequest);
+            this.ClientSize = new System.Drawing.Size(1400, 720);
+            this.Controls.Add(this.gridSteps);
+            this.Controls.Add(this.fieldRequest);
             this.Controls.Add(this.buttonPanel);
             this.Font = new System.Drawing.Font("Segoe UI", 9F);
             this.MinimizeBox = false;
@@ -104,8 +103,8 @@ namespace Modern.Lab.Report
 
         #endregion
 
-        private System.Windows.Forms.Label lblRequest;
-        private Modern.Lab.WinForms.Controls.Data.ModernDataGrid gridValues;
+        private Modern.Lab.WinForms.Controls.Display.ModernFieldList fieldRequest;
+        private Modern.Lab.WinForms.Controls.Data.ModernDataGrid gridSteps;
         private System.Windows.Forms.Panel buttonPanel;
         private Modern.Lab.WinForms.Controls.Input.ModernButton btnClose;
     }

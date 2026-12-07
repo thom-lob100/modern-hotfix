@@ -86,7 +86,7 @@ namespace Modern.Lab.Report
 
             if (selected != null)
             {
-                RequestReportDetailDialogForm.ShowFor(this, this.ReportGrid.ColumnDefinitions, selected.Row);
+                RequestReportDetailDialogForm.ShowFor(this, this.RowsOfShownRequests(new[] { selected.Row }));
             }
         }
 
